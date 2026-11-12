@@ -34,6 +34,7 @@
 
 #include "hid-core.h"
 #include "hid-ids.h"
+#include "hid-plugin.h"
 #include "hidraw.h"
 
 /*
@@ -2923,7 +2924,10 @@ static int __hid_device_probe(struct hid_device *hdev, struct hid_driver *hdrv)
 			hid_device_io_stop(hdev);
 		devres_release_group(&hdev->dev, hdev->devres_group_id);
 		hid_close_report(hdev);
+		hid_plugin_cleanup(hdev);
 		hdev->driver = NULL;
+	} else {
+		hid_plugin_prune(hdev);
 	}
 
 	return ret;
@@ -2969,6 +2973,7 @@ static void hid_device_remove(struct device *dev)
 		devres_release_group(&hdev->dev, hdev->devres_group_id);
 
 		hid_close_report(hdev);
+		hid_plugin_cleanup(hdev);
 		hdev->driver = NULL;
 	}
 
@@ -3353,6 +3358,7 @@ static void __exit hid_exit(void)
 #ifdef CONFIG_HID_BPF
 	hid_ops = NULL;
 #endif
+	hid_plugin_exit();
 	hid_debug_exit();
 	hidraw_exit();
 	bus_unregister(&hid_bus_type);
