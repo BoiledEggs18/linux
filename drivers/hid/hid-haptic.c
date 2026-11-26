@@ -12,6 +12,7 @@
 #include <linux/device.h>
 #include <linux/err.h>
 #include <linux/input/mt.h>
+#include <linux/list.h>
 #include <linux/module.h>
 
 #include "hid-haptic.h"
@@ -572,19 +573,64 @@ static int hid_haptic_check_prerequisites(struct hid_device *hdev,
 			haptic->input_dev = NULL;
 	}
 
-	if (IS_ERR_OR_NULL(haptic->input_dev))
-		return PTR_ERR(haptic->input_dev) ?: -EXDEV;
-
 	/* Check the prerequisites only. */
 	if (!hi)
 		return 1;
 
 	/*
+	 * Honor the HID driver's selection.
+	 *
+	 * If the driver didn't select an input device or failed its
+	 * prerequisites check, initialize the haptic device without the
+	 * integration with the driver.
+	 *
 	 * If the driver has hijacked the application after selecting it, we
-	 * have to reject the selection.
+	 * have to reject the selection. Note that this case has no fallback
+	 * path, as the report descriptor could be very wrong and probably needs
+	 * a per-device quirk. We've never seen such devices though...
 	 */
-	if (haptic->input_dev == hi->input)
+	if (IS_ERR_OR_NULL(haptic->input_dev))
+		haptic->input_dev = NULL; /* Disable integration. */
+	else if (haptic->input_dev == hi->input)
 		return hi->application == HID_DG_TOUCHPAD ? 0 : -EPROTO;
+	else if (haptic->input_dev)
+		return 1;
+
+	/*
+	 * A Simple Haptic Controller may be either a Collection Logical (CL) or
+	 * a Collection Application (CA):
+	 *
+	 * A CL is contained within another HID application. Select the HID
+	 * input device associated with the said HID application to reflect the
+	 * same hierarchy. Haptic Touchpad and Stylus usually fall into this
+	 * category.
+	 *
+	 * A CA is a dedicated HID application, i.e., not associated with other
+	 * HID applications. Select the first HID input device to attach the FF
+	 * device as other drivers do. Haptic Mouse usually falls into this
+	 * category.
+	 *
+	 * For non-INPUT_PRE_APP devices (including MULTI_INPUT ones), the
+	 * collection hierarchy either makes no sense or is mistaken, so the
+	 * first input device is selected.
+	 */
+	if (!(hdev->quirks & HID_QUIRK_MULTI_INPUT) &&
+	    (hdev->quirks & HID_QUIRK_INPUT_PER_APP) && hdev->maxapplication > 1 &&
+	    haptic->manual_trigger_report->application != HID_HP_SIMPLECONTROLLER) {
+		struct hid_report *report;
+
+		/*
+		 * This is required for aggregated input devices, e.g.,
+		 * keyboard. Maybe a manufacturer will put a haptic knob on a
+		 * keyboard in the cyberpunk future...
+		 */
+		list_for_each_entry(report, &hi->reports, hidinput_list) {
+			if (report->application == haptic->manual_trigger_report->application)
+				return 0;
+		}
+	} else if (list_is_first(&hi->list, &hdev->inputs)) {
+		return 0;
+	}
 
 	return 1; /* Waiting for the relevant input device. */
 }
@@ -592,17 +638,22 @@ static int hid_haptic_check_prerequisites(struct hid_device *hdev,
 static int __hid_haptic_input_configured(struct hid_device *hdev,
 					 struct hid_haptic_device *haptic, struct hid_input *hi)
 {
+	bool driver_integration;
 	int ret;
 
 	ret = hid_haptic_check_prerequisites(hdev, haptic, hi);
 	if (ret)
 		return ret;
 
+	driver_integration = haptic->input_dev == hi->input;
+
 	ret = hid_haptic_init(hdev, haptic, hi->input);
 	if (ret)
 		return ret;
 
-	if (hi->application == HID_DG_TOUCHPAD)
+	hid_info(hdev, "Haptic FF connected to %s\n", dev_name(&hi->input->dev));
+
+	if (driver_integration && hi->application == HID_DG_TOUCHPAD)
 		__set_bit(INPUT_PROP_PRESSUREPAD, hi->input->propbit);
 
 	return 0;
