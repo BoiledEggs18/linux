@@ -2000,6 +2000,7 @@ static void devm_input_device_release(struct device *dev, void *res)
 
 	dev_dbg(dev, "%s: dropping reference to %s\n",
 		__func__, dev_name(&input->dev));
+	input_ff_destroy(input);
 	input_put_device(input);
 }
 
@@ -2064,6 +2065,8 @@ EXPORT_SYMBOL(devm_input_allocate_device);
 void input_free_device(struct input_dev *dev)
 {
 	if (dev) {
+		input_ff_destroy(dev);
+
 		if (dev->devres_managed)
 			WARN_ON(devres_destroy(dev->dev.parent,
 						devm_input_device_release,
