@@ -1410,7 +1410,7 @@ EXPORT_SYMBOL_GPL(hid_open_report);
  * Search linux-kernel and linux-usb-devel archives for "hid-core extract".
  */
 
-static u32 __extract(u8 *report, unsigned offset, int n)
+static u32 __extract(const u8 *report, unsigned offset, int n)
 {
 	unsigned int idx = offset / 8;
 	unsigned int bit_nr = 0;
@@ -1431,7 +1431,7 @@ static u32 __extract(u8 *report, unsigned offset, int n)
 	return value & mask;
 }
 
-u32 hid_field_extract(const struct hid_device *hid, u8 *report,
+u32 hid_field_extract(const struct hid_device *hid, const u8 *report,
 			unsigned offset, unsigned n)
 {
 	if (n > 32) {
