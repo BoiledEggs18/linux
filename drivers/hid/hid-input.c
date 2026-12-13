@@ -23,6 +23,7 @@
 #include "hid-core.h"
 #include "hid-haptic.h"
 #include "hid-ids.h"
+#include "hid-lamparray.h"
 
 #define unk	KEY_UNKNOWN
 
@@ -2067,11 +2068,14 @@ static void report_features(struct hid_device *hid)
 							       rep->field[i], false);
 
 				hid_haptic_feature_mapping(hid, rep->field[i], usage);
+				hid_lamparray_feature_mapping(hid, rep->field[i], usage);
 
 				if (drv->feature_mapping)
 					drv->feature_mapping(hid, rep->field[i], usage);
 			}
 		}
+
+	hid_lamparray_configured(hid);
 }
 
 static struct hid_input *hidinput_allocate(struct hid_device *hid,
@@ -2505,6 +2509,8 @@ void hidinput_disconnect(struct hid_device *hid)
 	 * know that led_work will never get restarted, so we can cancel it
 	 * synchronously and are safe. */
 	cancel_work_sync(&hid->led_work);
+
+	hid_lamparray_disconnect(hid);
 }
 
 void hidinput_reset_resume(struct hid_device *hid)

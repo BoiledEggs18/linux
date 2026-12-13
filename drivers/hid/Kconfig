@@ -127,6 +127,19 @@ config HID_HAPTIC
 
 	If unsure, say N.
 
+config HID_LAMPARRAY
+	tristate "LampArray support"
+	depends on LEDS_CLASS
+	depends on LEDS_CLASS_MULTICOLOR
+	select HID_PLUGIN_CORE
+	select LEDS_TRIGGERS
+	help
+	Support for devices with a LampArray application. This adds plain or
+	multi-color LED class devices according to device attributes provided
+	by the application.
+
+	If unsure, say N.
+
 endif # HID_PLUGIN
 
 menu "Special HID drivers"
