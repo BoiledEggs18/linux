@@ -29,6 +29,9 @@ static const char * const hid_plugin_mod_names[NR_HID_PLUGINS] = {
 #if IS_MODULE(CONFIG_HID_HAPTIC)
 	[HID_PLUGIN_HAPTIC] = "hid-haptic",
 #endif
+#if IS_MODULE(CONFIG_HID_LAMPARRAY)
+	[HID_PLUGIN_LAMPARRAY] = "hid-lamparray",
+#endif
 };
 
 static const struct hid_plugin __rcu *hid_plugins[NR_HID_PLUGINS];

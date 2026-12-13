@@ -7,6 +7,7 @@ hid-$(CONFIG_DEBUG_FS)		+= hid-debug.o
 hid-$(CONFIG_HID_PLUGIN_CORE)	+= hid-plugin.o
 
 obj-$(CONFIG_HID_HAPTIC)	+= hid-haptic.o
+obj-$(CONFIG_HID_LAMPARRAY)	+= hid-lamparray.o
 
 obj-$(CONFIG_HID_BPF)		+= bpf/
 
