@@ -271,6 +271,7 @@ struct hid_lamparray {
 	struct lamp_range_update_mapping range_update_mapping;
 	struct lamparray_control_mapping control_mapping;
 	enum lamparray_state state;
+	bool autonomous; /* Hidraw autonomous state. */
 
 	/*
 	 * Protects runtime reports and state above, as well as lamps' last
