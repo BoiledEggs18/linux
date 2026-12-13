@@ -24,6 +24,7 @@
 #include <linux/workqueue.h>
 #include <linux/input.h>
 #include <linux/kconfig.h>
+#include <linux/rwsem.h>
 #include <linux/semaphore.h>
 #include <linux/mutex.h>
 #include <linux/power_supply.h>
@@ -775,6 +776,11 @@ struct hid_device {
 #ifdef CONFIG_HID_BPF
 	struct hid_bpf bpf;						/* hid-bpf data */
 #endif /* CONFIG_HID_BPF */
+
+#ifdef CONFIG_HIDRAW_SNOOP
+	struct rw_semaphore hidraw_snoop_rwsem; /* Protects snoop_list. */
+	struct list_head hidraw_snoop_list;
+#endif
 
 	void *plugins[NR_HID_PLUGINS];
 };

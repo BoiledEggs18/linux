@@ -13,6 +13,10 @@
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
+#include <linux/bitmap.h>
+#include <linux/bug.h>
+#include <linux/build_bug.h>
+#include <linux/cleanup.h>
 #include <linux/fs.h>
 #include <linux/module.h>
 #include <linux/errno.h>
@@ -44,6 +48,90 @@ static DECLARE_RWSEM(minors_rwsem);
 static inline bool hidraw_is_revoked(struct hidraw_list *list)
 {
 	return list->revoked;
+}
+
+#ifdef CONFIG_HIDRAW_SNOOP
+
+int hidraw_snoop_register(struct hid_device *hid, struct hidraw_snoop_ops *ops)
+{
+	if (WARN_ON(!ops->snoop || bitmap_empty(ops->event_mask, HIDRAW_EVENT_MAX_IDS)))
+		return -EINVAL;
+
+	guard(rwsem_write)(&hid->hidraw_snoop_rwsem);
+
+	list_add_tail(&ops->node, &hid->hidraw_snoop_list);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(hidraw_snoop_register);
+
+void hidraw_snoop_unregister(struct hid_device *hid, struct hidraw_snoop_ops *ops)
+{
+	guard(rwsem_write)(&hid->hidraw_snoop_rwsem);
+
+	list_del(&ops->node);
+}
+EXPORT_SYMBOL_GPL(hidraw_snoop_unregister);
+
+static void hidraw_snoop_event(struct file *file, struct hidraw_event *event)
+{
+	struct hidraw_list *list = file->private_data;
+	struct hidraw_snoop_ops *ops;
+	struct hid_device *hid;
+
+	lockdep_assert_held(&minors_rwsem);
+
+	if (!list->hidraw->exist)
+		return;
+
+	hid = list->hidraw->hid;
+
+	/*
+	 * Avoid unnecessary rwsem overhead if no driver is snooping.
+	 * This check does not require locking as it does not need to be very
+	 * precise.
+	 */
+	if (list_empty(&hid->hidraw_snoop_list))
+		return;
+
+	guard(rwsem_read)(&hid->hidraw_snoop_rwsem);
+
+	list_for_each_entry(ops, &hid->hidraw_snoop_list, node) {
+		if (test_bit(event->id, ops->event_mask))
+			ops->snoop(hid, event, ops->data);
+	}
+}
+#else /* !CONFIG_HIDRAW_SNOOP */
+
+static inline void hidraw_snoop_event(struct file *file, struct hidraw_event *event) { }
+
+#endif /* CONFIG_HIDRAW_SNOOP */
+
+static inline void hidraw_snoop_report(struct file *file, unsigned char report_number,
+				       const u8 *buf, size_t size,
+				       enum hid_report_type report_type)
+{
+	struct hidraw_event event = {
+		.source = (unsigned long)file,
+		.id = report_number,
+		.report_type = report_type,
+		.buf = buf,
+		.size = size,
+	};
+
+	hidraw_snoop_event(file, &event);
+}
+
+static inline void hidraw_snoop_simple_event(struct file *file, enum hidraw_event_id id)
+{
+	struct hidraw_event event = {
+		.source = (unsigned long)file,
+		.id = id,
+	};
+
+	BUILD_BUG_ON(id < HID_MAX_IDS || id >= HIDRAW_EVENT_MAX_IDS);
+
+	hidraw_snoop_event(file, &event);
 }
 
 static ssize_t hidraw_read_report(struct kiocb *iocb, struct iov_iter *to)
@@ -181,6 +269,8 @@ static ssize_t hidraw_send_report(struct file *file, const char __user *buffer, 
 		ret = PTR_ERR(buf);
 		goto out;
 	}
+
+	hidraw_snoop_report(file, buf[0], buf, count, report_type);
 
 	if ((report_type == HID_OUTPUT_REPORT) &&
 	    !(dev->quirks & HID_QUIRK_NO_OUTPUT_REPORTS_ON_INTR_EP)) {
@@ -356,6 +446,9 @@ static int hidraw_open(struct inode *inode, struct file *file)
 	spin_unlock_irqrestore(&hidraw_table[minor]->list_lock, flags);
 	file->private_data = list;
 	file->f_mode |= FMODE_NOWAIT;
+
+	hidraw_snoop_simple_event(file, HIDRAW_EVENT_OPEN);
+
 out_unlock:
 	up_write(&minors_rwsem);
 out:
@@ -408,6 +501,8 @@ static int hidraw_release(struct inode * inode, struct file * file)
 
 	down_write(&minors_rwsem);
 
+	hidraw_snoop_simple_event(file, HIDRAW_EVENT_RELEASE);
+
 	spin_lock_irqsave(&hidraw_table[minor]->list_lock, flags);
 	while (list->tail != list->head) {
 		kfree(list->buffer[list->tail].value);
@@ -424,9 +519,13 @@ static int hidraw_release(struct inode * inode, struct file * file)
 	return 0;
 }
 
-static int hidraw_revoke(struct hidraw_list *list)
+static int hidraw_revoke(struct file *file)
 {
+	struct hidraw_list *list = file->private_data;
+
 	list->revoked = true;
+
+	hidraw_snoop_simple_event(file, HIDRAW_EVENT_REVOKE);
 
 	return 0;
 }
@@ -473,14 +572,10 @@ static long hidraw_fixed_size_ioctl(struct file *file, struct hidraw *dev, unsig
 				break;
 			}
 		case HIDIOCREVOKE:
-			{
-				struct hidraw_list *list = file->private_data;
+			if (arg)
+				return -EINVAL;
 
-				if (arg)
-					return -EINVAL;
-
-				return hidraw_revoke(list);
-			}
+			return hidraw_revoke(file);
 		default:
 			/*
 			 * None of the above ioctls can return -EAGAIN, so

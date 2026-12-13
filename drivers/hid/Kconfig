@@ -60,6 +60,10 @@ config HIDRAW
 
 	If unsure, say Y.
 
+config HIDRAW_SNOOP
+	bool
+	depends on HIDRAW
+
 config UHID
 	tristate "User-space I/O driver support for HID subsystem"
 	default n

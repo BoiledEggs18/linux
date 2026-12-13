@@ -3114,6 +3114,11 @@ struct hid_device *hid_allocate_device(void)
 	INIT_LIST_HEAD(&hdev->batteries);
 #endif
 
+#ifdef CONFIG_HIDRAW_SNOOP
+	init_rwsem(&hdev->hidraw_snoop_rwsem);
+	INIT_LIST_HEAD(&hdev->hidraw_snoop_list);
+#endif
+
 	ret = hid_bpf_device_init(hdev);
 	if (ret)
 		goto out_err;
