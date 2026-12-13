@@ -1140,6 +1140,8 @@ static int lamparray_autonomous_trigger_activate(struct led_classdev *led_cdev)
 	guard(mutex)(&ldev->report_mutex);
 
 	ret = lamparray_request_state(ldev, LA_STATE_AUTONOMOUS);
+	if (ret == -EBUSY && ldev->autonomous) /* hw control changed event */
+		return 0;
 	if (ret)
 		return ret;
 
@@ -1563,6 +1565,9 @@ static int lamp_init(struct la_lamp *lamp)
 	}
 
 	led_cdev->flags = LED_HW_PLUGGABLE;
+#ifdef CONFIG_HIDRAW_SNOOP
+	led_cdev->flags |= LED_BRIGHT_HW_CHANGED;
+#endif
 
 	return lamp->is_programmable ? lamp_init_multi_color(lamp) : lamp_init_fixed_color(lamp);
 }
@@ -1608,6 +1613,9 @@ static void lamparray_init_autonomous_trigger(struct lamparray_device *ldev)
 	led_cdev->default_trigger = lamparray_autonomous_trigger.name;
 	led_cdev->hw_control_trigger = lamparray_autonomous_trigger.name;
 	led_cdev->trigger_type = &lamparray_autonomous_trigger_type;
+#ifdef CONFIG_HIDRAW_SNOOP
+	led_cdev->flags |= LED_TRIG_HW_CHANGED;
+#endif
 
 	return;
 
@@ -1761,6 +1769,149 @@ static void lamparray_unregister_leds(struct lamparray_device *ldev)
 
 #ifdef CONFIG_HIDRAW_SNOOP
 
+static int lamparray_extract_update_slot(struct lamparray_device *ldev,
+					 struct lamp_update_slot *slot, const u8 *buf,
+					 u32 *r, u32 *g, u32 *b, u32 *intensity)
+{
+	return lamparray_extract_usage(ldev, slot->field, slot->r, buf, r) ?:
+	       lamparray_extract_usage(ldev, slot->field, slot->g, buf, g) ?:
+	       lamparray_extract_usage(ldev, slot->field, slot->b, buf, b) ?:
+	       lamparray_extract_usage(ldev, slot->field, slot->intensity, buf, intensity);
+}
+
+static void lamparray_extract_multi_update_report(struct lamparray_device *ldev,
+						  const u8 *buf, size_t size)
+{
+	struct lamp_multi_update_mapping *mapping = &ldev->multi_update_mapping;
+	struct lamp_multi_update_id *lamp_id = &mapping->lamp_id;
+	struct lamp_update_slot *slots = mapping->slots;
+	bool changed = false;
+	u32 count, s;
+	int ret = 0;
+
+	lockdep_assert_held(&ldev->report_mutex);
+
+	if (size < mapping->report->size) {
+		ret = -EINVAL;
+		goto err;
+	}
+
+	ret = lamparray_extract_field_entry(ldev, &mapping->lamp_count, buf, &count);
+	if (ret)
+		goto err;
+
+	count = min(count, mapping->nr_slots);
+
+	for (s = 0; s <= count; s++) {
+		u32 idx, r, g, b, intensity;
+
+		ret = lamparray_extract_usage(ldev, lamp_id->field, lamp_id->ids[s], buf, &idx);
+		if (ret)
+			goto err;
+
+		ret = lamparray_extract_update_slot(ldev, &slots[s], buf, &r, &g, &b, &intensity);
+		if (ret)
+			goto err;
+
+		if (idx >= ldev->lamp_count)
+			continue;
+
+		la_dbg(ldev, "Multi Update (hidraw): Lamp #%u (r=%u, g=%u, b=%u, i=%u)\n",
+		       idx, r, g, b, intensity);
+
+		lamp_set_last_channels(&ldev->lamps[idx], r, g, b, intensity, true);
+		changed = true;
+	}
+
+	if (changed && ldev->aggregation)
+		ldev->aggregation->changed = true;
+
+	return;
+
+err:
+	la_dbg(ldev, "Failed to extract Multi Update: %d\n", ret);
+}
+
+static void lamparray_extract_range_update_report(struct lamparray_device *ldev,
+						  const u8 *buf, size_t size)
+{
+	struct lamp_range_update_mapping *mapping = &ldev->range_update_mapping;
+	struct lamp_update_slot *slot = &mapping->slot;
+	struct lamp_range_update_id *lamp_id = &mapping->lamp_id;
+	u32 idx_start, idx_end, idx, r, g, b, intensity;
+	int ret;
+
+	lockdep_assert_held(&ldev->report_mutex);
+
+	if (size < mapping->report->size) {
+		ret = -EINVAL;
+		goto err;
+	}
+
+	ret = lamparray_extract_usage(ldev, lamp_id->field, lamp_id->start, buf, &idx_start) ?:
+	      lamparray_extract_usage(ldev, lamp_id->field, lamp_id->end, buf, &idx_end);
+	if (ret)
+		goto err;
+
+	if (idx_start > idx_end || idx_start >= ldev->lamp_count) {
+		ret = -EPROTO;
+		goto err;
+	}
+
+	idx_end = min(idx_end, ldev->lamp_count);
+
+	lamparray_extract_update_slot(ldev, slot, buf, &r, &g, &b, &intensity);
+
+	la_dbg(ldev, "Range Update (hidraw): Lamp #%u-#%u (r=%u, g=%u, b=%u, i=%u)\n",
+	       idx_start, idx_end, r, g, b, intensity);
+
+	for (idx = idx_start; idx <= idx_end; idx++)
+		lamp_set_last_channels(&ldev->lamps[idx], r, g, b, intensity, true);
+
+	if (ldev->aggregation)
+		ldev->aggregation->changed = true;
+
+	return;
+
+err:
+	la_dbg(ldev, "Failed to extract Range Update: %d\n", ret);
+}
+
+static void lamparray_extract_array_control_report(struct lamparray_device *ldev,
+						   const u8 *buf, size_t size)
+{
+	struct lamparray_control_mapping *mapping = &ldev->control_mapping;
+	u32 autonomous;
+	int ret;
+
+	lockdep_assert_held(&ldev->report_mutex);
+
+	if (size < mapping->report->size) {
+		ret = -EINVAL;
+		goto err;
+	}
+
+	ret = lamparray_extract_field_entry(ldev, &mapping->autonomous_mode, buf, &autonomous);
+	if (ret)
+		goto err;
+
+	la_dbg(ldev, "Array Control (hidraw): autonomous=%u\n", autonomous);
+
+	if (ldev->autonomous != !!autonomous) {
+		struct la_lamp *lamp = lamparray_get_autonomous_lamp(ldev);
+
+		if (lamp && lamp->mc_cdev.led_cdev.trigger_type) {
+			ldev->autonomous = autonomous;
+			led_trigger_notify_hw_control_changed(&lamp->mc_cdev.led_cdev, autonomous);
+		}
+	}
+
+	return;
+
+err:
+	la_dbg(ldev, "Failed to extract Range Update: %d\n", ret);
+}
+
 struct lamparray_holder {
 	struct list_head node;
 	unsigned long id;
@@ -1856,6 +2007,8 @@ static void lamparray_handle_report(struct lamparray_device *ldev, const struct 
 {
 	struct lamparray_holder *holder;
 	bool request = false;
+	const u8 *buf;
+	size_t size;
 	int ret;
 
 	guard(mutex)(&ldev->holder_mutex);
@@ -1871,6 +2024,22 @@ static void lamparray_handle_report(struct lamparray_device *ldev, const struct 
 		if (ret)
 			return;
 	}
+
+	if (event->size < 1 || event->buf[0] != event->id)
+		return;
+
+	size = event->size - 1;
+	buf = event->buf + 1;
+
+	if (ldev->multi_update_mapping.report &&
+	    event->id == ldev->multi_update_mapping.report->id)
+		lamparray_extract_multi_update_report(ldev, buf, size);
+	else if (ldev->range_update_mapping.report &&
+		 event->id == ldev->range_update_mapping.report->id)
+		lamparray_extract_range_update_report(ldev, buf, size);
+	else if (ldev->control_mapping.report &&
+		 event->id == ldev->control_mapping.report->id)
+		lamparray_extract_array_control_report(ldev, buf, size);
 }
 
 static void lamparray_hidraw_snoop(struct hid_device *hdev,
