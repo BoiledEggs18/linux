@@ -1073,6 +1073,7 @@ static int lamparray_check_state(enum lamparray_state state)
 		return 0;
 	case LA_STATE_SHUTDOWN:
 		return -ENODEV;
+	case LA_STATE_HOLD:
 	case LA_STATE_AUTONOMOUS:
 		return -EBUSY;
 	default:
@@ -1091,6 +1092,7 @@ static int lamparray_request_state(struct lamparray_device *ldev, enum lamparray
 	case LA_STATE_SOFTWARE:
 	case LA_STATE_AUTONOMOUS:
 		switch (request) {
+		case LA_STATE_HOLD:
 		case LA_STATE_AUTONOMOUS:
 			ldev->state = request;
 			return 0;
@@ -1116,6 +1118,7 @@ static int lamparray_discard_state(struct lamparray_device *ldev, enum lamparray
 
 	switch (ldev->state) {
 	case LA_STATE_AUTONOMOUS:
+	case LA_STATE_HOLD:
 		if (ldev->state == discard) {
 			ldev->state = LA_STATE_SOFTWARE;
 			return 0;
@@ -1754,6 +1757,200 @@ static void lamparray_unregister_leds(struct lamparray_device *ldev)
 	lamparray_reset(ldev);
 }
 
+/* ================== Holder tracking ================== */
+
+#ifdef CONFIG_HIDRAW_SNOOP
+
+struct lamparray_holder {
+	struct list_head node;
+	unsigned long id;
+};
+
+static bool lamparray_add_holder(struct lamparray_device *ldev, unsigned long id)
+{
+	struct lamparray_holder *holder;
+	bool held;
+
+	lockdep_assert_held(&ldev->holder_mutex);
+
+	la_dbg(ldev, "Hold\n");
+
+	held = !list_empty(&ldev->holders);
+
+	holder = kzalloc_obj(*holder);
+	if (!holder) {
+		la_warn(ldev, "Failed to track holder: %d\n", -ENOMEM);
+		return false;
+	}
+
+	holder->id = id;
+	list_add(&holder->node, &ldev->holders);
+
+	return !held;
+}
+
+static bool lamparray_del_holder(struct lamparray_device *ldev, struct lamparray_holder *holder)
+{
+	lockdep_assert_held(&ldev->holder_mutex);
+
+	la_dbg(ldev, "Unhold\n");
+
+	list_del(&holder->node);
+	kfree(holder);
+
+	return list_empty(&ldev->holders);
+}
+
+static struct lamparray_device *lamparray_find_device_by_report(struct hid_lamparray *la, int id)
+{
+	struct lamparray_device *ldev;
+
+	list_for_each_entry(ldev, &la->devices, node) {
+		struct hid_report *reports[] = {
+			ldev->attributes_mapping.report,
+			ldev->attributes_request_mapping.report,
+			ldev->attributes_response_mapping.report,
+			ldev->multi_update_mapping.report,
+			ldev->range_update_mapping.report,
+			ldev->control_mapping.report,
+		};
+		int i;
+
+		for (i = 0; i < ARRAY_SIZE(reports); i++) {
+			if (reports[i] && reports[i]->id == id)
+				return ldev;
+		}
+	}
+
+	return NULL;
+}
+
+static struct lamparray_holder *lamparray_find_holder(struct lamparray_device *ldev,
+						      unsigned long source)
+{
+	struct lamparray_holder *holder;
+
+	list_for_each_entry(holder, &ldev->holders, node) {
+		if (holder->id == source)
+			return holder;
+	}
+
+	return NULL;
+}
+
+static void lamparray_release_holder(struct lamparray_device *ldev, unsigned long source)
+{
+	struct lamparray_holder *holder;
+
+	guard(mutex)(&ldev->holder_mutex);
+
+	holder = lamparray_find_holder(ldev, source);
+	if (holder && lamparray_del_holder(ldev, holder)) {
+		guard(mutex)(&ldev->report_mutex);
+
+		lamparray_discard_state(ldev, LA_STATE_HOLD);
+	}
+}
+
+static void lamparray_handle_report(struct lamparray_device *ldev, const struct hidraw_event *event)
+{
+	struct lamparray_holder *holder;
+	bool request = false;
+	int ret;
+
+	guard(mutex)(&ldev->holder_mutex);
+
+	holder = lamparray_find_holder(ldev, event->source);
+	if (!holder)
+		request = lamparray_add_holder(ldev, event->source);
+
+	guard(mutex)(&ldev->report_mutex);
+
+	if (request) {
+		ret = lamparray_request_state(ldev, LA_STATE_HOLD);
+		if (ret)
+			return;
+	}
+}
+
+static void lamparray_hidraw_snoop(struct hid_device *hdev,
+				   const struct hidraw_event *event, void *data)
+{
+	struct hid_lamparray *la = data;
+	struct lamparray_device *ldev;
+
+	if (event->id == HIDRAW_EVENT_RELEASE || event->id == HIDRAW_EVENT_REVOKE) {
+		list_for_each_entry(ldev, &la->devices, node) {
+			lamparray_release_holder(ldev, event->source);
+		}
+		return;
+	}
+
+	ldev = lamparray_find_device_by_report(la, event->id);
+	if (ldev)
+		lamparray_handle_report(ldev, event);
+}
+
+static int lamparray_start_holder_tracking(struct hid_lamparray *la)
+{
+	struct lamparray_device *ldev;
+
+	list_for_each_entry(ldev, &la->devices, node) {
+		struct hid_report *reports[] = {
+			ldev->attributes_mapping.report,
+			ldev->attributes_request_mapping.report,
+			ldev->attributes_response_mapping.report,
+			ldev->multi_update_mapping.report,
+			ldev->range_update_mapping.report,
+			ldev->control_mapping.report,
+		};
+		int i;
+
+		mutex_init(&ldev->holder_mutex);
+		INIT_LIST_HEAD(&ldev->holders);
+
+		for (i = 0; i < ARRAY_SIZE(reports); i++) {
+			if (reports[i])
+				__set_bit(reports[i]->id, la->hidraw_snoop_ops.event_mask);
+		}
+	}
+
+	__set_bit(HIDRAW_EVENT_RELEASE, la->hidraw_snoop_ops.event_mask);
+	__set_bit(HIDRAW_EVENT_REVOKE, la->hidraw_snoop_ops.event_mask);
+
+	la->hidraw_snoop_ops.snoop = lamparray_hidraw_snoop;
+	la->hidraw_snoop_ops.data = la;
+
+	return hidraw_snoop_register(la->hdev, &la->hidraw_snoop_ops);
+}
+
+static void lamparray_stop_holder_tracking(struct hid_lamparray *la)
+{
+	struct lamparray_device *ldev;
+	struct lamparray_holder *p, *n;
+
+	hidraw_snoop_unregister(la->hdev, &la->hidraw_snoop_ops);
+
+	/* No need to re-enable sysfs as we are unregistering LEDs. */
+	list_for_each_entry(ldev, &la->devices, node) {
+		list_for_each_entry_safe(p, n, &ldev->holders, node) {
+			list_del(&p->node);
+			kfree(p);
+		}
+	}
+}
+
+#else /* !CONFIG_HIDRAW_SNOOP */
+
+static inline int lamparray_start_holder_tracking(struct hid_lamparray *la)
+{
+	return 0;
+}
+
+static inline void lamparray_stop_holder_tracking(struct hid_lamparray *la) { }
+
+#endif /* CONFIG_HIDRAW_SNOOP */
+
 static const struct hid_device_id lamparray_quirk_table[] = {
 	{ HID_USB_DEVICE(USB_VENDOR_ID_QHE, 0xfe0c),
 		.driver_data = (kernel_ulong_t)&(const struct lamparray_quirk) {
@@ -2029,6 +2226,14 @@ static int __hid_lamparray_configured(struct hid_device *hdev, struct hid_lampar
 	if (list_empty(&la->devices))
 		return ret;
 
+	ret = lamparray_start_holder_tracking(la);
+	if (ret) {
+		list_for_each_entry_safe(ldev, tmp, &la->devices, node) {
+			lamparray_destroy_device(ldev);
+		}
+		return ret;
+	}
+
 	return 0;
 }
 
@@ -2036,6 +2241,9 @@ static void hid_lamparray_plugin_disconnect(struct hid_device *hdev, void *priv)
 {
 	struct hid_lamparray *la = priv;
 	struct lamparray_device *ldev, *tmp;
+
+	if (hid_lamparray_plugin_bound(hdev, la))
+		lamparray_stop_holder_tracking(la);
 
 	list_for_each_entry_safe(ldev, tmp, &la->devices, node) {
 		lamparray_destroy_device(ldev);

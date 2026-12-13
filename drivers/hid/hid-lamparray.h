@@ -22,6 +22,7 @@
 #include <linux/types.h>
 #include <linux/uleds.h>
 
+#include "hidraw.h"
 #include "hid-plugin.h"
 
 enum lamp_array_kind {
@@ -234,6 +235,7 @@ struct lamparray_control_mapping {
 
 enum lamparray_state {
 	LA_STATE_SOFTWARE,
+	LA_STATE_HOLD,
 	LA_STATE_AUTONOMOUS,
 	LA_STATE_SHUTDOWN,
 };
@@ -261,6 +263,10 @@ struct hid_lamparray {
 	struct hid_device *hdev;
 
 	struct lamparray_quirk quirk;
+
+#ifdef CONFIG_HIDRAW_SNOOP
+	struct hidraw_snoop_ops hidraw_snoop_ops;
+#endif
 
 	struct hid_plugin_lamparray *plugin;
 };
@@ -294,6 +300,11 @@ struct lamparray_device {
 
 	int ida;
 	union lamparray_attributes;
+
+#ifdef CONFIG_HIDRAW_SNOOP
+	struct mutex holder_mutex; /* Serialize holder tracking. */
+	struct list_head holders;
+#endif
 
 	bool initialized;
 };

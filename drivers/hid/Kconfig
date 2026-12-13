@@ -133,6 +133,7 @@ config HID_LAMPARRAY
 	depends on LEDS_CLASS_MULTICOLOR
 	select HID_PLUGIN_CORE
 	select LEDS_TRIGGERS
+	select HIDRAW_SNOOP if HIDRAW
 	help
 	Support for devices with a LampArray application. This adds plain or
 	multi-color LED class devices according to device attributes provided
