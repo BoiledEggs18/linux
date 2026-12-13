@@ -1086,7 +1086,7 @@ const struct hid_device_id *hid_match_device(struct hid_device *hdev,
 					     struct hid_driver *hdrv);
 bool hid_compare_device_paths(struct hid_device *hdev_a,
 			      struct hid_device *hdev_b, char separator);
-__u32 hid_field_extract(const struct hid_device *hid, __u8 *report,
+__u32 hid_field_extract(const struct hid_device *hid, const __u8 *report,
 		     unsigned offset, unsigned n);
 
 #ifdef CONFIG_PM
