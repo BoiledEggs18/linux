@@ -706,7 +706,8 @@ static int lamparray_get_attributes_response_report(struct hid_lamparray *ldev,
 static int lamparray_parse_lamps_attributes(struct hid_lamparray *ldev)
 {
 	struct la_lamp *lamps __free(kvfree) = kvzalloc_objs(*ldev->lamps, ldev->lamp_count);
-	DECLARE_BITMAP(collected_lamps, MAX_LAMP_COUNT);
+	unsigned long *collected_lamps __free(kfree) =
+		bitmap_zalloc(ldev->lamp_count, GFP_KERNEL);
 	bool override = false, diff = false;
 	struct la_lamp *lamp, *ref_lamp = NULL;
 	struct la_lamp quirk_lamp = {};
