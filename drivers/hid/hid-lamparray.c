@@ -411,15 +411,6 @@ static void __hid_lamparray_feature_mapping(struct hid_device *hdev, struct hid_
 	}
 }
 
-static inline int lamparray_get_field_entry(struct lamparray_field_entry *entry, u32 *val)
-{
-	if (!entry->field || !entry->usage)
-		return -ENOENT;
-
-	*val = entry->field->value[entry->usage->usage_index];
-	return 0;
-}
-
 static inline int lamparray_set_field_entry(struct lamparray_field_entry *entry, u32 val)
 {
 	if (!entry->field || !entry->usage)
@@ -556,12 +547,63 @@ static int lamparray_check_reports(struct hid_lamparray *ldev)
 
 /* ================== Informative reports ================== */
 
+static int lamparray_extract_usage(struct hid_lamparray *ldev, struct hid_field *field,
+				   struct hid_usage *usage, const u8 *buf, u32 *val)
+{
+	if (!field || !usage)
+		return -ENOENT;
+
+	*val = hid_field_extract(ldev->hdev, buf,
+				 field->report_offset + usage->usage_index * field->report_size,
+				 field->report_size);
+
+	return 0;
+}
+
+static int lamparray_extract_field_entry(struct hid_lamparray *ldev,
+					 struct lamparray_field_entry *entry,
+					 const u8 *buf, u32 *val)
+{
+	return lamparray_extract_usage(ldev, entry->field, entry->usage, buf, val);
+}
+
+/*
+ * Read a feature report synchronously, requesting exactly its length.
+ *
+ * hid_hw_request(GET_REPORT) rounds IN transfers up to the endpoint's max
+ * packet size. Some devices (Acer PT14-52T keyboard) stall any wLength that
+ * isn't the exact report size, so use a raw request instead.
+ */
+static int lamparray_get_feature_report(struct hid_lamparray *ldev,
+					struct hid_report *report, u8 **bufp)
+{
+	int len = hid_report_len(report) + !report->id;
+	u8 *buf __free(kfree) = kzalloc(len, GFP_KERNEL);
+	int ret;
+
+	if (!buf)
+		return -ENOMEM;
+
+	/* Byte 0 is the report number. Report data starts at byte 1. */
+	buf[0] = report->id;
+
+	ret = hid_hw_raw_request(ldev->hdev, report->id, buf, len,
+				 HID_FEATURE_REPORT, HID_REQ_GET_REPORT);
+	if (ret < 0)
+		return ret;
+	if (ret < len)
+		return -EPROTO;	/* throw away a short read, could be too strict on some devices */
+
+	*bufp = no_free_ptr(buf);
+	return 0;
+}
+
 static int lamparray_get_array_attributes_report(struct hid_lamparray *ldev)
 {
 	struct lamparray_attributes_mapping *mapping = &ldev->attributes_mapping;
 	unsigned long flags = ldev->quirk.flags;
-	struct hid_device *hdev = ldev->hdev;
-	int i;
+	int i, ret;
+	u8 *buf __free(kfree) = NULL;
 
 	for_each_array_attribute_in_quirk(i, flags) {
 		ldev->array_attributes[i] = ldev->quirk.array_attributes[i];
@@ -572,14 +614,16 @@ static int lamparray_get_array_attributes_report(struct hid_lamparray *ldev)
 	if (match_quirk_composite(flags, LA_QUIRK_COMPOSITE_ARRAY_ATTRIBUTES))
 		return 0;
 
-	hid_hw_request(hdev, mapping->report, HID_REQ_GET_REPORT);
-	hid_hw_wait(hdev);
+	ret = lamparray_get_feature_report(ldev, mapping->report, &buf);
+	if (ret)
+		return ret;
 
 	flags = LA_QUIRK_COMPOSITE_ARRAY_ATTRIBUTES & ~flags; /* Remaining usages. */
 
 	/* Missing usages defaults to 0. */
 	for_each_array_attribute_in_quirk(i, flags)
-		lamparray_get_field_entry(&mapping->entries[i], &ldev->array_attributes[i]);
+		lamparray_extract_field_entry(ldev, &mapping->entries[i], buf + 1,
+						      &ldev->array_attributes[i]);
 
 	return 0;
 }
@@ -616,6 +660,7 @@ static int lamparray_set_attributes_request_report(struct hid_lamparray *ldev, u
 		return 0;
 
 	hid_hw_request(hdev, mapping->report, HID_REQ_SET_REPORT);
+	hid_hw_wait(hdev);
 	return 0;
 }
 
@@ -625,15 +670,20 @@ static int lamparray_get_attributes_response_report(struct hid_lamparray *ldev,
 {
 	struct lamp_attributes_response_mapping *mapping = &ldev->attributes_response_mapping;
 	unsigned long flags = ldev->quirk.flags;
-	struct hid_device *hdev = ldev->hdev;
 	struct la_lamp *lamp;
 	u32 idx;
-	int i;
+	int i, ret;
+	u8 *buf __free(kfree) = NULL;
 
-	hid_hw_request(hdev, mapping->report, HID_REQ_GET_REPORT);
-	hid_hw_wait(hdev);
+	ret = lamparray_get_feature_report(ldev, mapping->report, &buf);
+	if (ret)
+		return ret;
 
-	idx = mapping->lamp_id.field->value[mapping->lamp_id.usage->usage_index];
+	if (lamparray_extract_field_entry(ldev, &mapping->lamp_id, buf + 1, &idx)) {
+		la_err(ldev, "Failed to extract Lamp Id from response\n");
+		return -EINVAL;
+	}
+
 	if (idx >= ldev->lamp_count) {
 		la_err(ldev, "Got response for Lamp #%u, but the Lamp Array has only %u lamps\n",
 		       idx, ldev->lamp_count);
@@ -646,7 +696,8 @@ static int lamparray_get_attributes_response_report(struct hid_lamparray *ldev,
 
 	/* Missing usages defaults to 0. */
 	for_each_lamp_attribute_in_quirk(i, flags)
-		lamparray_get_field_entry(&mapping->entries[i], &lamp->lamp_attributes[i]);
+		lamparray_extract_field_entry(ldev, &mapping->entries[i], buf + 1,
+						      &lamp->lamp_attributes[i]);
 
 	*lampp = lamp;
 	return 0;
@@ -1657,26 +1708,6 @@ static void lamparray_unregister_leds(struct hid_lamparray *ldev)
 
 #ifdef CONFIG_HIDRAW_SNOOP
 
-static int lamparray_extract_usage(struct hid_lamparray *ldev, struct hid_field *field,
-				   struct hid_usage *usage, const u8 *buf, u32 *val)
-{
-	if (!field || !usage)
-		return -ENOENT;
-
-	*val = hid_field_extract(ldev->hdev, buf,
-				 field->report_offset + usage->usage_index * field->report_size,
-				 field->report_size);
-
-	return 0;
-}
-
-static int lamparray_extract_field_entry(struct hid_lamparray *ldev,
-					 struct lamparray_field_entry *entry,
-					 const u8 *buf, u32 *val)
-{
-	return lamparray_extract_usage(ldev, entry->field, entry->usage, buf, val);
-}
-
 static int lamparray_extract_update_slot(struct hid_lamparray *ldev, struct lamp_update_slot *slot,
 					 const u8 *buf, u32 *r, u32 *g, u32 *b, u32 *intensity)
 {
@@ -2178,18 +2209,13 @@ static int __hid_lamparray_configured(struct hid_device *hdev, struct hid_lampar
 	if (ret)
 		goto err_ida;
 
-	hid_device_io_start(hdev);
-
 	ret = lamparray_parse_array_attributes(ldev);
 	if (ret)
-		goto err_stop;
+		goto err_ida;
 
 	ret = lamparray_parse_lamps_attributes(ldev);
 	if (ret)
-		goto err_stop;
-
-	/* From now on, the driver only needs SET_REPORT. */
-	hid_device_io_stop(hdev);
+		goto err_ida;
 
 	ret = lamparray_register_leds(ldev);
 	if (ret)
@@ -2205,8 +2231,6 @@ static int __hid_lamparray_configured(struct hid_device *hdev, struct hid_lampar
 
 	return 0;
 
-err_stop:
-	hid_device_io_stop(hdev);
 err_ida:
 	mutex_destroy(&ldev->report_mutex);
 	ida_free(&la_ida, ldev->ida);
