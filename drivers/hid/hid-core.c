@@ -2118,6 +2118,72 @@ int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *
 }
 EXPORT_SYMBOL_GPL(hid_report_raw_event);
 
+/**
+ * hid_get_feature_report - get feature report data from device synchronously
+ *
+ * @hdev: HID device
+ * @report: HID feature report
+ *
+ * Context: Process context. Callers outside probe contexts or in an
+ * hid_device_io_start() context must take care of serialization.
+ *
+ * Return: 0 on success, or an error.
+ */
+int hid_get_feature_report(struct hid_device *hdev, struct hid_report *report)
+{
+	u32 len;
+	int ret;
+
+	if (WARN_ON(report->type != HID_FEATURE_REPORT))
+		return -EINVAL;
+
+	/*
+	 * Do not fetch the feature report if the device has been explicitly
+	 * marked as non-capable.
+	 */
+	if (hdev->quirks & HID_QUIRK_NO_INIT_REPORTS) {
+		hid_dbg(hdev, "skip fetching feature %u\n", report->id);
+		return 0;
+	}
+
+	u8 *buf __free(kfree) = hid_alloc_report_buf(report, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	len = hid_report_len(report);
+	if (report->id == 0)
+		len++;
+
+	ret = hid_hw_raw_request(hdev, report->id, buf, len,
+				 HID_FEATURE_REPORT, HID_REQ_GET_REPORT);
+	if (ret < 0) {
+		hid_warn(hdev, "failed to fetch feature %u: %d\n", report->id, ret);
+		return ret;
+	}
+
+	if (ret == 0) {
+		hid_dbg(hdev, "empty feature report %u\n", report->id);
+		return 0;
+	}
+
+	/*
+	 * The report ID in the request and the response should match.
+	 * Some firmware returns a mismatched ID on this specific fetch;
+	 * tolerate it only for devices explicitly flagged as such.
+	 */
+	if (buf[0] != report->id && !(hdev->quirks & HID_QUIRK_IGNORE_FEATURE_ID_MISMATCH)) {
+		hid_err(hdev, "returned feature report (%u) did not match the request (%u)\n",
+			buf[0], report->id);
+		return -EPROTO;
+	}
+
+	ret = hid_report_raw_event(hdev, HID_FEATURE_REPORT, buf, len, ret, 0);
+	if (ret)
+		hid_warn(hdev, "failed to report feature: %d\n", ret);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(hid_get_feature_report);
 
 static int __hid_input_report(struct hid_device *hid, enum hid_report_type type,
 			      u8 *data, size_t bufsize, u32 size, int interrupt, u64 source,
