@@ -401,6 +401,9 @@ static void hid_haptic_destroy(struct ff_device *ff)
 
 	kfree(haptic->hid_usage_map);
 	haptic->hid_usage_map = NULL;
+
+	/* Prevent input_ff_destroy() from freeing our private data. */
+	ff->private = NULL;
 }
 
 int hid_haptic_init(struct hid_device *hdev,
