@@ -387,4 +387,27 @@ static inline int hid_lamparray_configured(struct hid_device *hdev)
 	return ret;
 }
 
+static inline int hid_lamparray_scan(struct hid_device *hdev)
+{
+	struct hid_report_enum *rep_enum;
+	struct hid_report *rep;
+	struct hid_usage *usage;
+	int i, j;
+
+	rep_enum = &hdev->report_enum[HID_FEATURE_REPORT];
+	list_for_each_entry(rep, &rep_enum->report_list, list)
+		for (i = 0; i < rep->maxfield; i++) {
+			/* Ignore if report count is out of bounds. */
+			if (rep->field[i]->report_count < 1)
+				continue;
+
+			for (j = 0; j < rep->field[i]->maxusage; j++) {
+				usage = &rep->field[i]->usage[j];
+
+				hid_lamparray_feature_mapping(hdev, rep->field[i], usage);
+			}
+		}
+	return hid_lamparray_configured(hdev);
+}
+
 #endif /* __HID_LAMPARRAY_H */
