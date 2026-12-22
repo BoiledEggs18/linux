@@ -34,6 +34,7 @@
 
 #include "hid-core.h"
 #include "hid-ids.h"
+#include "hid-lamparray.h"
 #include "hid-plugin.h"
 #include "hidraw.h"
 
@@ -2342,6 +2343,9 @@ int hid_connect(struct hid_device *hdev, unsigned int connect_mask)
 		return -ENODEV;
 	}
 
+	if ((connect_mask & HID_CONNECT_LAMPARRAY) && !hid_lamparray_scan(hdev))
+		hdev->claimed |= HID_CLAIMED_LAMPARRAY;
+
 	hid_process_ordering(hdev);
 
 	len = 0;
@@ -2405,6 +2409,8 @@ EXPORT_SYMBOL_GPL(hid_connect);
 void hid_disconnect(struct hid_device *hdev)
 {
 	device_remove_file(&hdev->dev, &dev_attr_country);
+	if (hdev->claimed & HID_CLAIMED_LAMPARRAY)
+		hid_lamparray_disconnect(hdev);
 	if (hdev->claimed & HID_CLAIMED_INPUT)
 		hidinput_disconnect(hdev);
 	if (hdev->claimed & HID_CLAIMED_HIDDEV)
