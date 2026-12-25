@@ -258,7 +258,24 @@ struct la_lamp {
 	u32 r, g, b, intensity; /* Last effective channel values. */
 };
 
+struct hid_lamparray {
+	struct list_head devices;
+	struct hid_device *hdev;
+
+	struct lamparray_quirk quirk;
+
+#ifdef CONFIG_HIDRAW_SNOOP
+	struct hidraw_snoop_ops hidraw_snoop_ops;
+#endif
+
+	struct hid_plugin_lamparray *plugin;
+};
+
 struct lamparray_device {
+	struct list_head node;
+	struct hid_lamparray *parent;
+	int collection_idx;
+
 	struct hid_device *hdev;
 
 	/* Informative reports. */
@@ -282,18 +299,14 @@ struct lamparray_device {
 	struct la_lamp *lamps;
 	struct la_lamp *aggregation;
 
-	struct lamparray_quirk quirk;
-
 	int ida;
 	union lamparray_attributes;
 
-	#ifdef CONFIG_HIDRAW_SNOOP
-		struct mutex holder_mutex; /* Serialize holder tracking. */
-		struct hidraw_snoop_ops hidraw_snoop_ops;
-		struct list_head holders;
-	#endif
+#ifdef CONFIG_HIDRAW_SNOOP
+	struct mutex holder_mutex; /* Serialize holder tracking. */
+	struct list_head holders;
+#endif
 
-	struct hid_plugin_lamparray *plugin;
 	bool initialized;
 };
 
@@ -334,17 +347,17 @@ struct lamparray_device {
 
 struct hid_plugin_lamparray {
 	struct hid_plugin hp;
-	void (*feature_mapping)(struct hid_device *hdev, struct lamparray_device *ldev,
+	void (*feature_mapping)(struct hid_device *hdev, struct hid_lamparray *la,
 				struct hid_field *field, struct hid_usage *usage);
-	int (*configured)(struct hid_device *hdev, struct lamparray_device *ldev);
+	int (*configured)(struct hid_device *hdev, struct hid_lamparray *la);
 };
 
-static inline struct lamparray_device *hid_plugin_to_lamparray(struct hid_device *hdev)
+static inline struct hid_lamparray *hid_plugin_to_lamparray(struct hid_device *hdev)
 {
 	return hid_plugin_to_priv(hdev, HID_PLUGIN_LAMPARRAY);
 }
 
-static inline struct lamparray_device *hid_lamparray_connect(struct hid_device *hdev)
+static inline struct hid_lamparray *hid_lamparray_connect(struct hid_device *hdev)
 {
 	return hid_plugin_connect(hdev, HID_PLUGIN_LAMPARRAY);
 }
@@ -358,29 +371,29 @@ static inline void hid_lamparray_feature_mapping(struct hid_device *hdev, struct
 						 struct hid_usage *usage)
 {
 	struct hid_report *report = field->report;
-	struct lamparray_device *ldev;
+	struct hid_lamparray *la;
 
 	if (report->application != HID_LAI_LAMP_ARRAY)
 		return;
 
-	ldev = hid_plugin_to_lamparray(hdev);
-	if (unlikely(!ldev))
-		ldev = hid_lamparray_connect(hdev);
-	if (IS_ERR(ldev))
+	la = hid_plugin_to_lamparray(hdev);
+	if (unlikely(!la))
+		la = hid_lamparray_connect(hdev);
+	if (IS_ERR(la))
 		return;
 
-	ldev->plugin->feature_mapping(hdev, ldev, field, usage);
+	la->plugin->feature_mapping(hdev, la, field, usage);
 }
 
 static inline int hid_lamparray_configured(struct hid_device *hdev)
 {
-	struct lamparray_device *ldev = hid_plugin_to_lamparray(hdev);
+	struct hid_lamparray *la = hid_plugin_to_lamparray(hdev);
 	int ret;
 
-	if (IS_ERR_OR_NULL(ldev))
-		return ldev ? PTR_ERR(ldev) : -ENOENT;
+	if (IS_ERR_OR_NULL(la))
+		return la ? PTR_ERR(la) : -ENOENT;
 
-	ret = ldev->plugin->configured(hdev, ldev);
+	ret = la->plugin->configured(hdev, la);
 	if (ret < 0)
 		hid_lamparray_disconnect(hdev);
 
