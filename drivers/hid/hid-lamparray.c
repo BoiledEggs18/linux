@@ -101,7 +101,7 @@ static inline bool match_quirk_composite(unsigned long flags, enum lamparray_qui
 
 /* ================== Feature mapping ================== */
 
-static int lamparray_collect_record(struct hid_lamparray *ldev, void **record, void *unique,
+static int lamparray_collect_record(struct lamparray_device *ldev, void **record, void *unique,
 				    const char *desc, u32 usage, bool quiet)
 {
 	struct hid_device *hdev = ldev->hdev;
@@ -118,7 +118,7 @@ static int lamparray_collect_record(struct hid_lamparray *ldev, void **record, v
 	return -EEXIST;
 }
 
-static int lamparray_collect_report(struct hid_lamparray *ldev, struct hid_report **record,
+static int lamparray_collect_report(struct lamparray_device *ldev, struct hid_report **record,
 				    struct hid_field *field)
 {
 	if (!field->report)
@@ -128,19 +128,19 @@ static int lamparray_collect_report(struct hid_lamparray *ldev, struct hid_repor
 					"report", field->logical, false);
 }
 
-static int lamparray_collect_field(struct hid_lamparray *ldev, struct hid_field **record,
+static int lamparray_collect_field(struct lamparray_device *ldev, struct hid_field **record,
 				   struct hid_field *field, struct hid_usage *usage, bool quiet)
 {
 	return lamparray_collect_record(ldev, (void **)record, field, "field", usage->hid, quiet);
 }
 
-static int lamparray_collect_usage(struct hid_lamparray *ldev, struct hid_usage **record,
+static int lamparray_collect_usage(struct lamparray_device *ldev, struct hid_usage **record,
 				   struct hid_usage *usage, bool quiet)
 {
 	return lamparray_collect_record(ldev, (void **)record, usage, "usage", usage->hid, quiet);
 }
 
-static int lamparray_collect_field_entry(struct hid_lamparray *ldev,
+static int lamparray_collect_field_entry(struct lamparray_device *ldev,
 					 struct lamparray_field_entry *entry,
 					 struct hid_field *field, struct hid_usage *usage)
 {
@@ -148,7 +148,7 @@ static int lamparray_collect_field_entry(struct hid_lamparray *ldev,
 	       lamparray_collect_usage(ldev, &entry->usage, usage, false);
 }
 
-static int lamparray_attributes_mapping(struct hid_lamparray *ldev,
+static int lamparray_attributes_mapping(struct lamparray_device *ldev,
 					struct hid_field *field, struct hid_usage *usage)
 {
 	struct lamparray_attributes_mapping *mapping = &ldev->attributes_mapping;
@@ -169,7 +169,7 @@ static int lamparray_attributes_mapping(struct hid_lamparray *ldev,
 	       lamparray_collect_field_entry(ldev, entry, field, usage);
 }
 
-static int lamp_attributes_request_mapping(struct hid_lamparray *ldev,
+static int lamp_attributes_request_mapping(struct lamparray_device *ldev,
 					   struct hid_field *field, struct hid_usage *usage)
 {
 	struct lamp_attributes_request_mapping *mapping = &ldev->attributes_request_mapping;
@@ -187,7 +187,7 @@ static int lamp_attributes_request_mapping(struct hid_lamparray *ldev,
 	       lamparray_collect_field_entry(ldev, entry, field, usage);
 }
 
-static int lamp_attributes_response_mapping(struct hid_lamparray *ldev,
+static int lamp_attributes_response_mapping(struct lamparray_device *ldev,
 					    struct hid_field *field, struct hid_usage *usage)
 {
 	struct lamp_attributes_response_mapping *mapping = &ldev->attributes_response_mapping;
@@ -220,8 +220,9 @@ static int lamp_attributes_response_mapping(struct hid_lamparray *ldev,
 	       lamparray_collect_field_entry(ldev, entry, field, usage);
 }
 
-static int lamparray_collect_update_id(struct hid_lamparray *ldev, struct lamp_multi_update_id *id,
-				       struct hid_field *field, struct hid_usage *usage)
+static int lamparray_collect_update_id(struct lamparray_device *ldev,
+				       struct lamp_multi_update_id *id, struct hid_field *field,
+				       struct hid_usage *usage)
 {
 	int ret;
 	
@@ -240,9 +241,9 @@ static int lamparray_collect_update_id(struct hid_lamparray *ldev, struct lamp_m
 	return 0;
 }
 
-static int lamparray_collect_update_slot(struct hid_lamparray *ldev, struct lamp_update_slot *slot,
-					 struct hid_field *field, struct hid_usage *usage,
-					 bool quiet)
+static int lamparray_collect_update_slot(struct lamparray_device *ldev,
+					 struct lamp_update_slot *slot, struct hid_field *field,
+					 struct hid_usage *usage, bool quiet)
 {
 	struct hid_usage **record;
 
@@ -267,7 +268,7 @@ static int lamparray_collect_update_slot(struct hid_lamparray *ldev, struct lamp
 	       lamparray_collect_usage(ldev, record, usage, quiet);
 }
 
-static int lamp_multi_update_mapping(struct hid_lamparray *ldev,
+static int lamp_multi_update_mapping(struct lamparray_device *ldev,
 				     struct hid_field *field, struct hid_usage *usage)
 {
 	struct lamp_multi_update_mapping *mapping = &ldev->multi_update_mapping;
@@ -322,7 +323,7 @@ static int lamp_multi_update_mapping(struct hid_lamparray *ldev,
 	return -EOVERFLOW;
 }
 
-static int lamp_range_update_mapping(struct hid_lamparray *ldev,
+static int lamp_range_update_mapping(struct lamparray_device *ldev,
 				     struct hid_field *field, struct hid_usage *usage)
 {
 	struct lamp_range_update_mapping *mapping = &ldev->range_update_mapping;
@@ -365,7 +366,7 @@ static int lamp_range_update_mapping(struct hid_lamparray *ldev,
 	       lamparray_collect_usage(ldev, id_record, usage, false);
 }
 
-static int lamparray_control_mapping(struct hid_lamparray *ldev,
+static int lamparray_control_mapping(struct lamparray_device *ldev,
 				     struct hid_field *field, struct hid_usage *usage)
 {
 	struct lamparray_control_mapping *mapping = &ldev->control_mapping;
@@ -383,7 +384,7 @@ static int lamparray_control_mapping(struct hid_lamparray *ldev,
 	       lamparray_collect_field_entry(ldev, entry, field, usage);
 }
 
-static void __hid_lamparray_feature_mapping(struct hid_device *hdev, struct hid_lamparray *ldev,
+static void __hid_lamparray_feature_mapping(struct hid_device *hdev, struct lamparray_device *ldev,
 					    struct hid_field *field, struct hid_usage *usage)
 {
 	if (!field || !usage)
@@ -424,7 +425,7 @@ static bool lamparray_slot_is_valid(struct lamp_update_slot *slot)
 	return slot->field && slot->r && slot->g && slot->b && slot->intensity;
 }
 
-static int lamparray_check_multi_update_mapping(struct hid_lamparray *ldev)
+static int lamparray_check_multi_update_mapping(struct lamparray_device *ldev)
 {
 	struct lamp_multi_update_mapping *mapping = &ldev->multi_update_mapping;
 	int i;
@@ -452,7 +453,7 @@ static int lamparray_check_multi_update_mapping(struct hid_lamparray *ldev)
 	return 0;
 }
 
-static int lamparray_check_range_update_mapping(struct hid_lamparray *ldev)
+static int lamparray_check_range_update_mapping(struct lamparray_device *ldev)
 {
 	struct lamp_range_update_mapping *mapping = &ldev->range_update_mapping;
 	struct lamp_range_update_id *lamp_id = &mapping->lamp_id;
@@ -470,7 +471,7 @@ static int lamparray_check_range_update_mapping(struct hid_lamparray *ldev)
 	return 0;
 }
 
-static int lamparray_check_update_mapping(struct hid_lamparray *ldev)
+static int lamparray_check_update_mapping(struct lamparray_device *ldev)
 {
 	int multi_ret = lamparray_check_multi_update_mapping(ldev);
 	int range_ret = lamparray_check_range_update_mapping(ldev);
@@ -482,7 +483,7 @@ static int lamparray_check_update_mapping(struct hid_lamparray *ldev)
 	return multi_ret;
 }
 
-static int lamparray_check_report(struct hid_lamparray *ldev, const char *desc,
+static int lamparray_check_report(struct lamparray_device *ldev, const char *desc,
 				  struct hid_report **record,
 				  struct lamparray_field_entry *required_entry,
 				  enum lamparray_quirk_flag quirk, bool mandatory)
@@ -523,7 +524,7 @@ static int lamparray_check_report(struct hid_lamparray *ldev, const char *desc,
 	return 0;
 }
 
-static int lamparray_check_reports(struct hid_lamparray *ldev)
+static int lamparray_check_reports(struct lamparray_device *ldev)
 {
 	return lamparray_check_report(ldev, "Array Attributes", &ldev->attributes_mapping.report,
 				      &ldev->attributes_mapping.lamp_count,
@@ -547,7 +548,7 @@ static int lamparray_check_reports(struct hid_lamparray *ldev)
 
 /* ================== Informative reports ================== */
 
-static int lamparray_extract_usage(struct hid_lamparray *ldev, struct hid_field *field,
+static int lamparray_extract_usage(struct lamparray_device *ldev, struct hid_field *field,
 				   struct hid_usage *usage, const u8 *buf, u32 *val)
 {
 	if (!field || !usage)
@@ -560,7 +561,7 @@ static int lamparray_extract_usage(struct hid_lamparray *ldev, struct hid_field 
 	return 0;
 }
 
-static int lamparray_extract_field_entry(struct hid_lamparray *ldev,
+static int lamparray_extract_field_entry(struct lamparray_device *ldev,
 					 struct lamparray_field_entry *entry,
 					 const u8 *buf, u32 *val)
 {
@@ -574,7 +575,7 @@ static int lamparray_extract_field_entry(struct hid_lamparray *ldev,
  * packet size. Some devices (Acer PT14-52T keyboard) stall any wLength that
  * isn't the exact report size, so use a raw request instead.
  */
-static int lamparray_get_feature_report(struct hid_lamparray *ldev,
+static int lamparray_get_feature_report(struct lamparray_device *ldev,
 					struct hid_report *report, u8 **bufp)
 {
 	int len = hid_report_len(report) + !report->id;
@@ -598,7 +599,7 @@ static int lamparray_get_feature_report(struct hid_lamparray *ldev,
 	return 0;
 }
 
-static int lamparray_get_array_attributes_report(struct hid_lamparray *ldev)
+static int lamparray_get_array_attributes_report(struct lamparray_device *ldev)
 {
 	struct lamparray_attributes_mapping *mapping = &ldev->attributes_mapping;
 	unsigned long flags = ldev->quirk.flags;
@@ -628,7 +629,7 @@ static int lamparray_get_array_attributes_report(struct hid_lamparray *ldev)
 	return 0;
 }
 
-static int lamparray_parse_array_attributes(struct hid_lamparray *ldev)
+static int lamparray_parse_array_attributes(struct lamparray_device *ldev)
 {
 	int ret;
 
@@ -647,7 +648,7 @@ static int lamparray_parse_array_attributes(struct hid_lamparray *ldev)
 	return 0;
 }
 
-static int lamparray_set_attributes_request_report(struct hid_lamparray *ldev, u32 idx)
+static int lamparray_set_attributes_request_report(struct lamparray_device *ldev, u32 idx)
 {
 	struct lamp_attributes_request_mapping *mapping = &ldev->attributes_request_mapping;
 	struct hid_device *hdev = ldev->hdev;
@@ -664,7 +665,7 @@ static int lamparray_set_attributes_request_report(struct hid_lamparray *ldev, u
 	return 0;
 }
 
-static int lamparray_get_attributes_response_report(struct hid_lamparray *ldev,
+static int lamparray_get_attributes_response_report(struct lamparray_device *ldev,
 						    struct la_lamp *lamps,
 						    struct la_lamp **lampp)
 {
@@ -703,7 +704,7 @@ static int lamparray_get_attributes_response_report(struct hid_lamparray *ldev,
 	return 0;
 }
 
-static int lamparray_parse_lamps_attributes(struct hid_lamparray *ldev)
+static int lamparray_parse_lamps_attributes(struct lamparray_device *ldev)
 {
 	struct la_lamp *lamps __free(kvfree) = kvzalloc_objs(*ldev->lamps, ldev->lamp_count);
 	unsigned long *collected_lamps __free(kfree) =
@@ -813,7 +814,7 @@ collected:
 
 static void lamp_set_last_channels(struct la_lamp *lamp, u32 r, u32 g, u32 b, u32 intensity, bool changed)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 
 	lockdep_assert_held(&ldev->report_mutex);
 
@@ -836,7 +837,7 @@ static int lamparray_set_update_slot(struct lamp_update_slot *slot,
 	return 0;
 }
 
-static int lamparray_set_multi_update_report_ranged(struct hid_lamparray *ldev,
+static int lamparray_set_multi_update_report_ranged(struct lamparray_device *ldev,
 						    u32 idx_start, u32 idx_end,
 						    u32 r, u32 g, u32 b, u32 intensity)
 {
@@ -905,8 +906,8 @@ out:
 	return ret;
 }
 
-static int lamparray_set_range_update_report(struct hid_lamparray *ldev, u32 idx_start, u32 idx_end,
-					     u32 r, u32 g, u32 b, u32 intensity)
+static int lamparray_set_range_update_report(struct lamparray_device *ldev, u32 idx_start,
+					     u32 idx_end, u32 r, u32 g, u32 b, u32 intensity)
 {
 	struct lamp_range_update_mapping *mapping = &ldev->range_update_mapping;
 	struct lamp_range_update_id *lamp_id = &mapping->lamp_id;
@@ -946,7 +947,7 @@ static int lamparray_set_range_update_report(struct hid_lamparray *ldev, u32 idx
 	return 0;
 }
 
-static int lamparray_set_array_control_report(struct hid_lamparray *ldev, bool autonomous)
+static int lamparray_set_array_control_report(struct lamparray_device *ldev, bool autonomous)
 {
 	struct lamparray_control_mapping *mapping = &ldev->control_mapping;
 	struct hid_device *hdev = ldev->hdev;
@@ -967,7 +968,7 @@ static int lamparray_set_array_control_report(struct hid_lamparray *ldev, bool a
 	return 0;
 }
 
-static int lamparray_update_range(struct hid_lamparray *ldev, u32 idx_start, u32 idx_end,
+static int lamparray_update_range(struct lamparray_device *ldev, u32 idx_start, u32 idx_end,
 				  u32 r, u32 g, u32 b, u32 intensity)
 {
 	int ret;
@@ -987,7 +988,7 @@ static int lamparray_update_range(struct hid_lamparray *ldev, u32 idx_start, u32
 
 static int lamp_update(struct la_lamp *lamp, u32 r, u32 g, u32 b, u32 intensity)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	int ret;
 
 	lockdep_assert_held(&ldev->report_mutex);
@@ -1021,7 +1022,7 @@ static int lamparray_check_state(enum lamparray_state state)
 	}
 }
 
-static int lamparray_request_state(struct hid_lamparray *ldev, enum lamparray_state request)
+static int lamparray_request_state(struct lamparray_device *ldev, enum lamparray_state request)
 {
 	lockdep_assert_held(&ldev->report_mutex);
 
@@ -1052,7 +1053,7 @@ static int lamparray_request_state(struct hid_lamparray *ldev, enum lamparray_st
 	}
 }
 
-static int lamparray_discard_state(struct hid_lamparray *ldev, enum lamparray_state discard)
+static int lamparray_discard_state(struct lamparray_device *ldev, enum lamparray_state discard)
 {
 	lockdep_assert_held(&ldev->report_mutex);
 
@@ -1074,7 +1075,7 @@ static struct led_hw_trigger_type lamparray_autonomous_trigger_type;
 static int lamparray_autonomous_trigger_activate(struct led_classdev *led_cdev)
 {
 	struct la_lamp *lamp = container_of(led_cdev, struct la_lamp, mc_cdev.led_cdev);
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	int ret;
 
 	guard(mutex)(&ldev->report_mutex);
@@ -1100,7 +1101,7 @@ static int lamparray_autonomous_trigger_activate(struct led_classdev *led_cdev)
 static void lamparray_autonomous_trigger_deactivate(struct led_classdev *led_cdev)
 {
 	struct la_lamp *lamp = container_of(led_cdev, struct la_lamp, mc_cdev.led_cdev);
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	int ret;
 
 	guard(mutex)(&ldev->report_mutex);
@@ -1133,7 +1134,7 @@ static struct led_trigger lamparray_autonomous_trigger = {
 	.trigger_type = &lamparray_autonomous_trigger_type,
 };
 
-static int lamparray_autonomous_trigger_get(struct hid_lamparray *ldev)
+static int lamparray_autonomous_trigger_get(struct lamparray_device *ldev)
 {
 	int ret;
 
@@ -1164,7 +1165,7 @@ static void lamparray_autonomous_trigger_release(struct kref *kref)
 	mutex_unlock(&lamparray_autonomous_trigger_mutex);
 }
 
-static void lamparray_autonomous_trigger_put(struct hid_lamparray *ldev)
+static void lamparray_autonomous_trigger_put(struct lamparray_device *ldev)
 {
 	if (!kref_put_mutex(&lamparray_autonomous_trigger_kref,
 			    lamparray_autonomous_trigger_release,
@@ -1176,7 +1177,7 @@ static void lamparray_autonomous_trigger_put(struct hid_lamparray *ldev)
 
 static void lamp_sync_aggr_multi_color(struct la_lamp *lamp)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	u64 r = 0, g = 0, b = 0, intensity = 0;
 	u32 idx;
 
@@ -1202,7 +1203,7 @@ static void lamp_sync_aggr_multi_color(struct la_lamp *lamp)
 
 static void lamp_sync_aggr_fixed_color(struct la_lamp *lamp)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	u64 intensity = 0;
 	u32 idx;
 
@@ -1218,7 +1219,7 @@ static u32 lamp_recalculate_multi_color(struct la_lamp *lamp)
 {
 	struct led_classdev_mc *mc_cdev = &lamp->mc_cdev;
 	struct led_classdev *led_cdev = &mc_cdev->led_cdev;
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	int i;
 
 	lockdep_assert_held(&ldev->report_mutex);
@@ -1257,7 +1258,7 @@ static u32 lamp_recalculate_multi_color(struct la_lamp *lamp)
 
 static u32 lamp_recalculate_fixed_color(struct la_lamp *lamp)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 
 	lockdep_assert_held(&ldev->report_mutex);
 
@@ -1277,7 +1278,7 @@ static int lamparray_multi_color_brightness_set(struct led_classdev *led_cdev,
 {
 	struct led_classdev_mc *mc_cdev = lcdev_to_mccdev(led_cdev);
 	struct la_lamp *lamp = container_of(mc_cdev, struct la_lamp, mc_cdev);
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	u32 r = 0, g = 0, b = 0, intensity;
 	int ret, i;
 
@@ -1323,7 +1324,7 @@ static int lamparray_multi_color_brightness_set(struct led_classdev *led_cdev,
 static enum led_brightness lamparray_multi_color_brightness_get(struct led_classdev *led_cdev)
 {
 	struct la_lamp *lamp = container_of(led_cdev, struct la_lamp, mc_cdev.led_cdev);
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 
 	guard(mutex)(&ldev->report_mutex);
 
@@ -1334,7 +1335,7 @@ static int lamparray_fixed_color_brightness_set(struct led_classdev *led_cdev,
 						enum led_brightness brightness)
 {
 	struct la_lamp *lamp = container_of(led_cdev, struct la_lamp, mc_cdev.led_cdev);
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	u32 r, g, b;
 	int ret;
 
@@ -1354,7 +1355,7 @@ static int lamparray_fixed_color_brightness_set(struct led_classdev *led_cdev,
 static enum led_brightness lamparray_fixed_color_brightness_get(struct led_classdev *led_cdev)
 {
 	struct la_lamp *lamp = container_of(led_cdev, struct la_lamp, mc_cdev.led_cdev);
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 
 	guard(mutex)(&ldev->report_mutex);
 
@@ -1363,7 +1364,7 @@ static enum led_brightness lamparray_fixed_color_brightness_get(struct led_class
 
 static int lamp_compose_name(struct la_lamp *lamp, const char *color)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	const char *kind = NULL;
 	char buf[20];
 
@@ -1433,7 +1434,7 @@ static int lamp_init_multi_color(struct la_lamp *lamp)
 static int lamp_init_fixed_color(struct la_lamp *lamp)
 {
 	struct led_classdev *led_cdev = &lamp->mc_cdev.led_cdev;
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 
 	static const struct {
 		const char *color;
@@ -1496,7 +1497,7 @@ static int lamp_init_fixed_color(struct la_lamp *lamp)
 static int lamp_init(struct la_lamp *lamp)
 {
 	struct led_classdev *led_cdev = &lamp->mc_cdev.led_cdev;
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 
 	if (lamp->is_programmable &&
 	    (!!lamp->red_level_count + !!lamp->green_level_count + !!lamp->blue_level_count < 2)) {
@@ -1513,7 +1514,7 @@ static int lamp_init(struct la_lamp *lamp)
 }
 
 /* Provide the trigger only if we can tune the whole Lamp Array. */
-static struct la_lamp *lamparray_get_autonomous_lamp(struct hid_lamparray *ldev)
+static struct la_lamp *lamparray_get_autonomous_lamp(struct lamparray_device *ldev)
 {
 	if (ldev->aggregation)
 		return ldev->aggregation;
@@ -1524,7 +1525,7 @@ static struct la_lamp *lamparray_get_autonomous_lamp(struct hid_lamparray *ldev)
 	return NULL;
 }
 
-static void lamparray_init_autonomous_trigger(struct hid_lamparray *ldev)
+static void lamparray_init_autonomous_trigger(struct lamparray_device *ldev)
 {
 	struct lamparray_control_mapping *mapping = &ldev->control_mapping;
 	struct led_classdev *led_cdev;
@@ -1572,7 +1573,7 @@ deactivate:
 
 static int lamp_register_led(struct la_lamp *lamp)
 {
-	struct hid_lamparray *ldev = lamp->ldev;
+	struct lamparray_device *ldev = lamp->ldev;
 	struct device *dev = &ldev->hdev->dev;
 	const char *aggregation_type;
 	const char *led_type;
@@ -1606,7 +1607,7 @@ static void lamp_unregister_led(struct la_lamp *lamp)
 		led_classdev_unregister(&lamp->mc_cdev.led_cdev);
 }
 
-static void lamparray_reset(struct hid_lamparray *ldev)
+static void lamparray_reset(struct lamparray_device *ldev)
 {
 	struct la_lamp *lamp = lamparray_get_autonomous_lamp(ldev);
 	
@@ -1636,7 +1637,7 @@ static void lamparray_reset(struct hid_lamparray *ldev)
 	hid_hw_wait(ldev->hdev);
 }
 
-static int lamparray_register_leds(struct hid_lamparray *ldev)
+static int lamparray_register_leds(struct lamparray_device *ldev)
 {
 	u32 idx;
 	int ret;
@@ -1685,7 +1686,7 @@ err:
 	return ret;
 }
 
-static void lamparray_unregister_leds(struct hid_lamparray *ldev)
+static void lamparray_unregister_leds(struct lamparray_device *ldev)
 {
 	u32 idx = ldev->lamp_count;
 
@@ -1709,8 +1710,9 @@ static void lamparray_unregister_leds(struct hid_lamparray *ldev)
 
 #ifdef CONFIG_HIDRAW_SNOOP
 
-static int lamparray_extract_update_slot(struct hid_lamparray *ldev, struct lamp_update_slot *slot,
-					 const u8 *buf, u32 *r, u32 *g, u32 *b, u32 *intensity)
+static int lamparray_extract_update_slot(struct lamparray_device *ldev,
+					 struct lamp_update_slot *slot, const u8 *buf,
+					 u32 *r, u32 *g, u32 *b, u32 *intensity)
 {
 	return lamparray_extract_usage(ldev, slot->field, slot->r, buf, r) ?:
 	       lamparray_extract_usage(ldev, slot->field, slot->g, buf, g) ?:
@@ -1718,7 +1720,7 @@ static int lamparray_extract_update_slot(struct hid_lamparray *ldev, struct lamp
 	       lamparray_extract_usage(ldev, slot->field, slot->intensity, buf, intensity);
 }
 
-static void lamparray_extract_multi_update_report(struct hid_lamparray *ldev,
+static void lamparray_extract_multi_update_report(struct lamparray_device *ldev,
 						  const u8 *buf, size_t size)
 {
 	struct lamp_multi_update_mapping *mapping = &ldev->multi_update_mapping;
@@ -1771,7 +1773,7 @@ err:
 	la_dbg(ldev, "Failed to extract Multi Update: %d\n", ret);
 }
 
-static void lamparray_extract_range_update_report(struct hid_lamparray *ldev,
+static void lamparray_extract_range_update_report(struct lamparray_device *ldev,
 						  const u8 *buf, size_t size)
 {
 	struct lamp_range_update_mapping *mapping = &ldev->range_update_mapping;
@@ -1816,7 +1818,7 @@ err:
 	la_dbg(ldev, "Failed to extract Range Update: %d\n", ret);
 }
 
-static void lamparray_extract_array_control_report(struct hid_lamparray *ldev,
+static void lamparray_extract_array_control_report(struct lamparray_device *ldev,
 						   const u8 *buf, size_t size)
 {
 	struct lamparray_control_mapping *mapping = &ldev->control_mapping;
@@ -1856,7 +1858,7 @@ struct lamparray_holder {
 	unsigned long id;
 };
 
-static bool lamparray_add_holder(struct hid_lamparray *ldev, unsigned long id)
+static bool lamparray_add_holder(struct lamparray_device *ldev, unsigned long id)
 {
 	struct lamparray_holder *holder;
 	bool held;
@@ -1879,7 +1881,7 @@ static bool lamparray_add_holder(struct hid_lamparray *ldev, unsigned long id)
 	return !held;
 }
 
-static bool lamparray_del_holder(struct hid_lamparray *ldev, struct lamparray_holder *holder)
+static bool lamparray_del_holder(struct lamparray_device *ldev, struct lamparray_holder *holder)
 {
 	lockdep_assert_held(&ldev->holder_mutex);
 
@@ -1895,7 +1897,7 @@ static void lamparray_hidraw_snoop(struct hid_device *hdev,
 				   const struct hidraw_event *event, void *data)
 {
 	struct lamparray_holder *p, *holder = NULL;
-	struct hid_lamparray *ldev = data;
+	struct lamparray_device *ldev = data;
 	bool request = false;
 	const u8 *buf;
 	size_t size;
@@ -1945,7 +1947,7 @@ static void lamparray_hidraw_snoop(struct hid_device *hdev,
 		lamparray_extract_array_control_report(ldev, buf, size);
 }
 
-static int lamparray_start_holder_tracking(struct hid_lamparray *ldev)
+static int lamparray_start_holder_tracking(struct lamparray_device *ldev)
 {
 	struct hid_report *reports[] = {
 		ldev->attributes_mapping.report,
@@ -1974,7 +1976,7 @@ static int lamparray_start_holder_tracking(struct hid_lamparray *ldev)
 	return hidraw_snoop_register(ldev->hdev, &ldev->hidraw_snoop_ops);
 }
 
-static void lamparray_stop_holder_tracking(struct hid_lamparray *ldev)
+static void lamparray_stop_holder_tracking(struct lamparray_device *ldev)
 {
 	struct lamparray_holder *p, *n;
 
@@ -1990,12 +1992,12 @@ static void lamparray_stop_holder_tracking(struct hid_lamparray *ldev)
 
 #else /* !CONFIG_HIDRAW_SNOOP */
 
-static inline int lamparray_start_holder_tracking(struct hid_lamparray *ldev)
+static inline int lamparray_start_holder_tracking(struct lamparray_device *ldev)
 {
 	return 0;
 }
 
-static inline void lamparray_stop_holder_tracking(struct hid_lamparray *ldev) { }
+static inline void lamparray_stop_holder_tracking(struct lamparray_device *ldev) { }
 
 #endif /* CONFIG_HIDRAW_SNOOP */
 
@@ -2009,7 +2011,7 @@ static const struct hid_device_id lamparray_quirk_table[] = {
 	{}
 };
 
-static void lamparray_match_quirk_table(struct hid_lamparray *ldev)
+static void lamparray_match_quirk_table(struct lamparray_device *ldev)
 {
 	const struct hid_device_id *id = lamparray_quirk_table;
 	const struct lamparray_quirk *quirk = NULL;
@@ -2050,7 +2052,7 @@ static void lamparray_match_quirk_table(struct hid_lamparray *ldev)
 	memcpy(&ldev->quirk, quirk, sizeof(ldev->quirk));
 }
 
-static void lamparray_match_quirk_param(struct hid_lamparray *ldev, char *str)
+static void lamparray_match_quirk_param(struct lamparray_device *ldev, char *str)
 {
 	unsigned long mask_flags, unmask_flags;
 	struct hid_device_id tmp_table[2] = {};
@@ -2176,7 +2178,7 @@ invalid_hex:
 	la_warn(ldev, "Invalid hex id %s in lamparray_quirks: %s\n", id, str);
 }
 
-static void lamparray_match_param_quirks(struct hid_lamparray *ldev)
+static void lamparray_match_param_quirks(struct lamparray_device *ldev)
 {
 	char *p, *entry;
 	char *quirks __free(kfree) = kstrdup(lamparray_quirks ?: "", GFP_KERNEL);
@@ -2189,7 +2191,7 @@ static void lamparray_match_param_quirks(struct hid_lamparray *ldev)
 		lamparray_match_quirk_param(ldev, entry);
 }
 
-static int __hid_lamparray_configured(struct hid_device *hdev, struct hid_lamparray *ldev)
+static int __hid_lamparray_configured(struct hid_device *hdev, struct lamparray_device *ldev)
 {
 	int ret;
 
@@ -2242,14 +2244,14 @@ err:
 
 static bool hid_lamparray_plugin_bound(struct hid_device *hdev, void *priv)
 {
-	struct hid_lamparray *ldev = priv;
+	struct lamparray_device *ldev = priv;
 
 	return ldev->initialized;
 }
 
 static void hid_lamparray_plugin_disconnect(struct hid_device *hdev, void *priv)
 {
-	struct hid_lamparray *ldev = priv;
+	struct lamparray_device *ldev = priv;
 
 	if (!ldev->initialized)
 		return;
@@ -2264,7 +2266,7 @@ static struct hid_plugin_lamparray hid_plugin_lamparray;
 
 static void *hid_lamparray_plugin_connect(struct hid_device *hdev)
 {
-	struct hid_lamparray *ldev = kzalloc_obj(*ldev);
+	struct lamparray_device *ldev = kzalloc_obj(*ldev);
 
 	if (!ldev)
 		return ERR_PTR(-ENOMEM);

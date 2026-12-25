@@ -251,14 +251,14 @@ struct la_lamp {
 	bool changed;
 	bool aggregated;
 
-	struct hid_lamparray *ldev;
+	struct lamparray_device *ldev;
 
 	union lamp_attributes;
 
 	u32 r, g, b, intensity; /* Last effective channel values. */
 };
 
-struct hid_lamparray {
+struct lamparray_device {
 	struct hid_device *hdev;
 
 	/* Informative reports. */
@@ -334,17 +334,17 @@ struct hid_lamparray {
 
 struct hid_plugin_lamparray {
 	struct hid_plugin hp;
-	void (*feature_mapping)(struct hid_device *hdev, struct hid_lamparray *ldev,
+	void (*feature_mapping)(struct hid_device *hdev, struct lamparray_device *ldev,
 				struct hid_field *field, struct hid_usage *usage);
-	int (*configured)(struct hid_device *hdev, struct hid_lamparray *ldev);
+	int (*configured)(struct hid_device *hdev, struct lamparray_device *ldev);
 };
 
-static inline struct hid_lamparray *hid_plugin_to_lamparray(struct hid_device *hdev)
+static inline struct lamparray_device *hid_plugin_to_lamparray(struct hid_device *hdev)
 {
 	return hid_plugin_to_priv(hdev, HID_PLUGIN_LAMPARRAY);
 }
 
-static inline struct hid_lamparray *hid_lamparray_connect(struct hid_device *hdev)
+static inline struct lamparray_device *hid_lamparray_connect(struct hid_device *hdev)
 {
 	return hid_plugin_connect(hdev, HID_PLUGIN_LAMPARRAY);
 }
@@ -358,7 +358,7 @@ static inline void hid_lamparray_feature_mapping(struct hid_device *hdev, struct
 						 struct hid_usage *usage)
 {
 	struct hid_report *report = field->report;
-	struct hid_lamparray *ldev;
+	struct lamparray_device *ldev;
 
 	if (report->application != HID_LAI_LAMP_ARRAY)
 		return;
@@ -374,7 +374,7 @@ static inline void hid_lamparray_feature_mapping(struct hid_device *hdev, struct
 
 static inline int hid_lamparray_configured(struct hid_device *hdev)
 {
-	struct hid_lamparray *ldev = hid_plugin_to_lamparray(hdev);
+	struct lamparray_device *ldev = hid_plugin_to_lamparray(hdev);
 	int ret;
 
 	if (IS_ERR_OR_NULL(ldev))
