@@ -1802,7 +1802,7 @@ static void lamparray_extract_multi_update_report(struct lamparray_device *ldev,
 
 	count = min(count, mapping->nr_slots);
 
-	for (s = 0; s <= count; s++) {
+	for (s = 0; s < count; s++) {
 		u32 idx, r, g, b, intensity;
 
 		ret = lamparray_extract_usage(ldev, lamp_id->field, lamp_id->ids[s], buf, &idx);
@@ -1858,7 +1858,7 @@ static void lamparray_extract_range_update_report(struct lamparray_device *ldev,
 		goto err;
 	}
 
-	idx_end = min(idx_end, ldev->lamp_count);
+	idx_end = min(idx_end, ldev->lamp_count - 1);
 
 	lamparray_extract_update_slot(ldev, slot, buf, &r, &g, &b, &intensity);
 
