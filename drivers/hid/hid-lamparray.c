@@ -1704,13 +1704,13 @@ static int lamparray_register_leds(struct lamparray_device *ldev)
 	if (ldev->aggregation) {
 		ret = lamp_init(ldev->aggregation);
 		if (ret)
-			return ret;
+			goto err;
 	}
 
 	for (idx = 0; idx < ldev->lamp_count; idx++) {
 		ret = lamp_init(&ldev->lamps[idx]);
 		if (ret)
-			return ret;
+			goto err;
 	}
 
 	lamparray_init_autonomous_trigger(ldev);
