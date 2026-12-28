@@ -416,9 +416,7 @@ static struct lamparray_device *lamparray_find_device(struct hid_lamparray *la, 
 
 static int lamparray_get_collection_idx(struct hid_device *hdev, struct hid_usage *usage)
 {
-	int idx;
-
-	idx = usage->collection_index;
+	int idx = usage->collection_index;
 
 	while (idx >= 0) {
 		if (hdev->collection[idx].type == HID_COLLECTION_APPLICATION)
