@@ -1909,7 +1909,7 @@ static void lamparray_extract_array_control_report(struct lamparray_device *ldev
 	return;
 
 err:
-	la_dbg(ldev, "Failed to extract Range Update: %d\n", ret);
+	la_dbg(ldev, "Failed to extract Array Control: %d\n", ret);
 }
 
 struct lamparray_holder {
