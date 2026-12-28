@@ -2396,6 +2396,8 @@ int hid_connect(struct hid_device *hdev, unsigned int connect_mask)
 			!hdev->hiddev_connect(hdev,
 				connect_mask & HID_CONNECT_HIDDEV_FORCE))
 		hdev->claimed |= HID_CLAIMED_HIDDEV;
+	if ((connect_mask & HID_CONNECT_LAMPARRAY) && !hid_lamparray_scan(hdev))
+		hdev->claimed |= HID_CLAIMED_LAMPARRAY;
 	if ((connect_mask & HID_CONNECT_HIDRAW) && !hidraw_connect(hdev))
 		hdev->claimed |= HID_CLAIMED_HIDRAW;
 
@@ -2408,9 +2410,6 @@ int hid_connect(struct hid_device *hdev, unsigned int connect_mask)
 		hid_err(hdev, "device has no listeners, quitting\n");
 		return -ENODEV;
 	}
-
-	if ((connect_mask & HID_CONNECT_LAMPARRAY) && !hid_lamparray_scan(hdev))
-		hdev->claimed |= HID_CLAIMED_LAMPARRAY;
 
 	hid_process_ordering(hdev);
 
