@@ -766,7 +766,7 @@ static int lamparray_get_attributes_response_report(struct lamparray_device *lde
 static int lamparray_parse_lamps_attributes(struct lamparray_device *ldev)
 {
 	struct la_lamp *lamps __free(kvfree) = kvzalloc_objs(*ldev->lamps, ldev->lamp_count);
-	unsigned long *collected_lamps __free(kfree) =
+	unsigned long *collected_lamps __free(bitmap) =
 		bitmap_zalloc(ldev->lamp_count, GFP_KERNEL);
 	bool override = false, diff = false;
 	struct la_lamp *lamp, *ref_lamp = NULL;
@@ -774,7 +774,7 @@ static int lamparray_parse_lamps_attributes(struct lamparray_device *ldev)
 	int ret, i;
 	u32 idx;
 
-	if (!lamps)
+	if (!lamps || !collected_lamps)
 		return -ENOMEM;
 
 	for_each_lamp_attribute_in_quirk(i, ldev->parent->quirk.flags) {
