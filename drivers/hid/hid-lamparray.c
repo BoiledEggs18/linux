@@ -1791,7 +1791,7 @@ static void lamparray_extract_multi_update_report(struct lamparray_device *ldev,
 
 	lockdep_assert_held(&ldev->report_mutex);
 
-	if (size < mapping->report->size) {
+	if (size < DIV_ROUND_UP(mapping->report->size, 8)) {
 		ret = -EINVAL;
 		goto err;
 	}
@@ -1843,7 +1843,7 @@ static void lamparray_extract_range_update_report(struct lamparray_device *ldev,
 
 	lockdep_assert_held(&ldev->report_mutex);
 
-	if (size < mapping->report->size) {
+	if (size < DIV_ROUND_UP(mapping->report->size, 8)) {
 		ret = -EINVAL;
 		goto err;
 	}
@@ -1886,7 +1886,7 @@ static void lamparray_extract_array_control_report(struct lamparray_device *ldev
 
 	lockdep_assert_held(&ldev->report_mutex);
 
-	if (size < mapping->report->size) {
+	if (size < DIV_ROUND_UP(mapping->report->size, 8)) {
 		ret = -EINVAL;
 		goto err;
 	}
