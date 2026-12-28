@@ -1950,30 +1950,6 @@ static bool lamparray_del_holder(struct lamparray_device *ldev, struct lamparray
 	return list_empty(&ldev->holders);
 }
 
-static struct lamparray_device *lamparray_find_device_by_report(struct hid_lamparray *la, int id)
-{
-	struct lamparray_device *ldev;
-
-	list_for_each_entry(ldev, &la->devices, node) {
-		struct hid_report *reports[] = {
-			ldev->attributes_mapping.report,
-			ldev->attributes_request_mapping.report,
-			ldev->attributes_response_mapping.report,
-			ldev->multi_update_mapping.report,
-			ldev->range_update_mapping.report,
-			ldev->control_mapping.report,
-		};
-		int i;
-
-		for (i = 0; i < ARRAY_SIZE(reports); i++) {
-			if (reports[i] && reports[i]->id == id)
-				return ldev;
-		}
-	}
-
-	return NULL;
-}
-
 static struct lamparray_holder *lamparray_find_holder(struct lamparray_device *ldev,
 						      unsigned long source)
 {
@@ -2043,81 +2019,69 @@ static void lamparray_handle_report(struct lamparray_device *ldev, const struct 
 static void lamparray_hidraw_snoop(struct hid_device *hdev,
 				   const struct hidraw_event *event, void *data)
 {
-	struct hid_lamparray *la = data;
-	struct lamparray_device *ldev;
+	struct lamparray_device *ldev = data;
 
 	if (event->id == HIDRAW_EVENT_RELEASE || event->id == HIDRAW_EVENT_REVOKE) {
-		list_for_each_entry(ldev, &la->devices, node) {
-			lamparray_release_holder(ldev, event->source);
-		}
+		lamparray_release_holder(ldev, event->source);
 		return;
 	}
 
 	if (event->report_type != HID_FEATURE_REPORT)
 		return;
 
-	ldev = lamparray_find_device_by_report(la, event->id);
-	if (ldev)
-		lamparray_handle_report(ldev, event);
+	lamparray_handle_report(ldev, event);
 }
 
-static int lamparray_start_holder_tracking(struct hid_lamparray *la)
+static int lamparray_start_holder_tracking(struct lamparray_device *ldev)
 {
-	struct lamparray_device *ldev;
+	struct hid_report *reports[] = {
+		ldev->attributes_mapping.report,
+		ldev->attributes_request_mapping.report,
+		ldev->attributes_response_mapping.report,
+		ldev->multi_update_mapping.report,
+		ldev->range_update_mapping.report,
+		ldev->control_mapping.report,
+	};
+	int i;
 
-	list_for_each_entry(ldev, &la->devices, node) {
-		struct hid_report *reports[] = {
-			ldev->attributes_mapping.report,
-			ldev->attributes_request_mapping.report,
-			ldev->attributes_response_mapping.report,
-			ldev->multi_update_mapping.report,
-			ldev->range_update_mapping.report,
-			ldev->control_mapping.report,
-		};
-		int i;
+	mutex_init(&ldev->holder_mutex);
+	INIT_LIST_HEAD(&ldev->holders);
 
-		mutex_init(&ldev->holder_mutex);
-		INIT_LIST_HEAD(&ldev->holders);
-
-		for (i = 0; i < ARRAY_SIZE(reports); i++) {
-			if (reports[i])
-				__set_bit(reports[i]->id, la->hidraw_snoop_ops.event_mask);
-		}
+	for (i = 0; i < ARRAY_SIZE(reports); i++) {
+		if (reports[i])
+			__set_bit(reports[i]->id, ldev->hidraw_snoop_ops.event_mask);
 	}
 
-	__set_bit(HIDRAW_EVENT_RELEASE, la->hidraw_snoop_ops.event_mask);
-	__set_bit(HIDRAW_EVENT_REVOKE, la->hidraw_snoop_ops.event_mask);
+	__set_bit(HIDRAW_EVENT_RELEASE, ldev->hidraw_snoop_ops.event_mask);
+	__set_bit(HIDRAW_EVENT_REVOKE, ldev->hidraw_snoop_ops.event_mask);
 
-	la->hidraw_snoop_ops.snoop = lamparray_hidraw_snoop;
-	la->hidraw_snoop_ops.data = la;
+	ldev->hidraw_snoop_ops.snoop = lamparray_hidraw_snoop;
+	ldev->hidraw_snoop_ops.data = ldev;
 
-	return hidraw_snoop_register(la->hdev, &la->hidraw_snoop_ops);
+	return hidraw_snoop_register(ldev->hdev, &ldev->hidraw_snoop_ops);
 }
 
-static void lamparray_stop_holder_tracking(struct hid_lamparray *la)
+static void lamparray_stop_holder_tracking(struct lamparray_device *ldev)
 {
-	struct lamparray_device *ldev;
 	struct lamparray_holder *p, *n;
 
-	hidraw_snoop_unregister(la->hdev, &la->hidraw_snoop_ops);
+	hidraw_snoop_unregister(ldev->hdev, &ldev->hidraw_snoop_ops);
 
 	/* No need to re-enable sysfs as we are unregistering LEDs. */
-	list_for_each_entry(ldev, &la->devices, node) {
-		list_for_each_entry_safe(p, n, &ldev->holders, node) {
-			list_del(&p->node);
-			kfree(p);
-		}
+	list_for_each_entry_safe(p, n, &ldev->holders, node) {
+		list_del(&p->node);
+		kfree(p);
 	}
 }
 
 #else /* !CONFIG_HIDRAW_SNOOP */
 
-static inline int lamparray_start_holder_tracking(struct hid_lamparray *la)
+static inline int lamparray_start_holder_tracking(struct lamparray_device *ldev)
 {
 	return 0;
 }
 
-static inline void lamparray_stop_holder_tracking(struct hid_lamparray *la) { }
+static inline void lamparray_stop_holder_tracking(struct lamparray_device *ldev) { }
 
 #endif /* CONFIG_HIDRAW_SNOOP */
 
@@ -2339,10 +2303,16 @@ static int lamparray_configure_device(struct lamparray_device *ldev)
 	if (ret)
 		goto err_ida;
 
+	ret = lamparray_start_holder_tracking(ldev);
+	if (ret)
+		goto err_leds;
+
 	ldev->initialized = true;
 
 	return 0;
 
+err_leds:
+	lamparray_unregister_leds(ldev);
 err_ida:
 	mutex_destroy(&ldev->report_mutex);
 	ida_free(&la_ida, ldev->ida);
@@ -2354,6 +2324,7 @@ err:
 static void lamparray_destroy_device(struct lamparray_device *ldev)
 {
 	if (ldev->initialized) {
+		lamparray_stop_holder_tracking(ldev);
 		lamparray_unregister_leds(ldev);
 		mutex_destroy(&ldev->report_mutex);
 		ida_free(&la_ida, ldev->ida);
@@ -2396,14 +2367,6 @@ static int __hid_lamparray_configured(struct hid_device *hdev, struct hid_lampar
 	if (list_empty(&la->devices))
 		return ret;
 
-	ret = lamparray_start_holder_tracking(la);
-	if (ret) {
-		list_for_each_entry_safe(ldev, tmp, &la->devices, node) {
-			lamparray_destroy_device(ldev);
-		}
-		return ret;
-	}
-
 	return 0;
 }
 
@@ -2411,9 +2374,6 @@ static void hid_lamparray_plugin_disconnect(struct hid_device *hdev, void *priv)
 {
 	struct hid_lamparray *la = priv;
 	struct lamparray_device *ldev, *tmp;
-
-	if (hid_lamparray_plugin_bound(hdev, la))
-		lamparray_stop_holder_tracking(la);
 
 	list_for_each_entry_safe(ldev, tmp, &la->devices, node) {
 		lamparray_destroy_device(ldev);

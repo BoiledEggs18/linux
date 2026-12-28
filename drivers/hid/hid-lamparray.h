@@ -264,10 +264,6 @@ struct hid_lamparray {
 
 	struct lamparray_quirk quirk;
 
-#ifdef CONFIG_HIDRAW_SNOOP
-	struct hidraw_snoop_ops hidraw_snoop_ops;
-#endif
-
 	struct hid_plugin_lamparray *plugin;
 };
 
@@ -300,6 +296,7 @@ struct lamparray_device {
 
 #ifdef CONFIG_HIDRAW_SNOOP
 	struct mutex holder_mutex; /* Serialize holder tracking. */
+	struct hidraw_snoop_ops hidraw_snoop_ops;
 	struct list_head holders;
 #endif
 
