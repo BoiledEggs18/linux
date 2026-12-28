@@ -272,10 +272,6 @@ struct hid_lamparray {
 };
 
 struct lamparray_device {
-	struct list_head node;
-	struct hid_lamparray *parent;
-	int collection_idx;
-
 	struct hid_device *hdev;
 
 	/* Informative reports. */
@@ -308,6 +304,10 @@ struct lamparray_device {
 #endif
 
 	bool initialized;
+
+	struct list_head node;
+	struct hid_lamparray *parent;
+	int collection_idx;
 };
 
 #define la_fmt(fmt) "lamparray%d: " fmt
