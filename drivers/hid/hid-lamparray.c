@@ -838,7 +838,7 @@ static int lamparray_parse_lamps_attributes(struct lamparray_device *ldev)
 
 		if (idx == 0)
 			ref_lamp = lamp;
-		else if (!diff && memcmp(&lamps[idx].lamp_attributes, &ref_lamp->lamp_attributes,
+		else if (!diff && memcmp(&lamp->lamp_attributes, &ref_lamp->lamp_attributes,
 					 sizeof(ref_lamp->lamp_attributes)))
 			diff = true;
 	}
