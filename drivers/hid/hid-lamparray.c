@@ -2055,6 +2055,9 @@ static void lamparray_hidraw_snoop(struct hid_device *hdev,
 		return;
 	}
 
+	if (event->report_type != HID_FEATURE_REPORT)
+		return;
+
 	ldev = lamparray_find_device_by_report(la, event->id);
 	if (ldev)
 		lamparray_handle_report(ldev, event);
