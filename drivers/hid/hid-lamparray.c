@@ -2063,6 +2063,7 @@ static const struct hid_device_id lamparray_quirk_table[] = {
 		.driver_data = (kernel_ulong_t)&(const struct lamparray_quirk) {
 			.manufacturer = "WeAct Studio",
 			.product = "Keyboard 3 Mini",
+			.collection_idx = UINT_MAX,
 			.flags = LA_QUIRK_FLAG_RANGE_UPDATE,
 		}},
 	{}
@@ -2081,6 +2082,12 @@ static void lamparray_match_quirk_table(struct lamparray_device *ldev)
 			return;
 
 		quirk = (const struct lamparray_quirk *)id->driver_data;
+
+		if (quirk->collection_idx != UINT_MAX &&
+			quirk->collection_idx != ldev->collection_idx) {
+			id++;
+			continue;
+		}
 
 		if (hdev->bus != BUS_USB)
 			break;
@@ -2114,6 +2121,7 @@ static void lamparray_match_quirk_param(struct lamparray_device *ldev, char *str
 	unsigned long mask_flags, unmask_flags;
 	struct hid_device_id tmp_table[2] = {};
 	struct hid_device *hdev = ldev->hdev;
+	unsigned int collection_idx = UINT_MAX;
 	char *p, *id;
 
 	if (!str || !*str)
@@ -2121,7 +2129,7 @@ static void lamparray_match_quirk_param(struct lamparray_device *ldev, char *str
 
 	tmp_table[0].group = HID_GROUP_ANY;
 
-	/* Format: BUS:VID:PID:flag1|!flag2|flag3=789|... */
+	/* Format: BUS:VID:PID[:COLLECTION]:flag1|!flag2|flag3=789|... */
 	p = str;
 	id = strsep(&p, ":");
 	if (!id)
@@ -2150,7 +2158,18 @@ static void lamparray_match_quirk_param(struct lamparray_device *ldev, char *str
 	else if (kstrtou32(id, 16, &tmp_table[0].product))
 		goto invalid_hex;
 
+	if (p && strchr(p, ':')) {
+		id = strsep(&p, ":");
+
+		if (!strcmp(id, "*"))
+			collection_idx = UINT_MAX;
+		else if (kstrtou32(id, 10, &collection_idx))
+			goto invalid_int;
+	}
+
 	if (!hid_match_id(hdev, tmp_table))
+		return;
+	if (collection_idx != UINT_MAX && collection_idx != ldev->collection_idx)
 		return;
 
 	hid_dbg(ldev->hdev, "Matched lamparray_quirks entry: %s", str);
@@ -2234,6 +2253,9 @@ missing_field:
 	return;
 invalid_hex:
 	hid_warn(ldev->hdev, "Invalid hex id %s in lamparray_quirks: %s\n", id, str);
+	return;
+invalid_int:
+	hid_warn(ldev->hdev, "Invalid int id %s in lamparray_quirks: %s\n", id, str);
 }
 
 static void lamparray_match_param_quirks(struct lamparray_device *ldev)

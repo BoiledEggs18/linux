@@ -130,6 +130,7 @@ union lamp_attributes {
 struct lamparray_quirk {
 	const char *manufacturer;
 	const char *product;
+	unsigned int collection_idx;
 	unsigned long flags;
 
 	union lamparray_attributes;
@@ -302,7 +303,7 @@ struct lamparray_device {
 
 	struct lamparray_quirk quirk;
 	struct list_head node;
-	int collection_idx;
+	unsigned int collection_idx;
 };
 
 #define la_fmt(fmt) "lamparray%d: " fmt
