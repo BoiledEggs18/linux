@@ -571,6 +571,9 @@ static int lamparray_check_report(struct lamparray_device *ldev, const char *des
 
 	if (!*record) {
 		reason = "missing";
+	} else if (!(*record)->id) {
+		*record = NULL;
+		reason = "unnumbered";
 	} else if (required_entry && !(required_entry->field || required_entry->usage)) {
 		*record = NULL;
 		reason = "bogus";
