@@ -262,8 +262,6 @@ struct hid_lamparray {
 	struct list_head devices;
 	struct hid_device *hdev;
 
-	struct lamparray_quirk quirk;
-
 	struct hid_plugin_lamparray *plugin;
 };
 
@@ -302,8 +300,8 @@ struct lamparray_device {
 
 	bool initialized;
 
+	struct lamparray_quirk quirk;
 	struct list_head node;
-	struct hid_lamparray *parent;
 	int collection_idx;
 };
 
